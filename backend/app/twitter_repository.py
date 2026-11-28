@@ -411,6 +411,46 @@ class TwitterRepository:
         with self._connect() as connection:
             return connection.execute("SELECT COUNT(*) FROM twitter_posts").fetchone()[0]
 
+    def count(self) -> int:
+        """返回当前推文记录总数（twitter_posts 表行数）。"""
+        with self._connect() as connection:
+            exists = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='twitter_posts'"
+            ).fetchone()
+            if not exists:
+                return 0
+            return connection.execute("SELECT COUNT(*) FROM twitter_posts").fetchone()[0]
+
+    def check_integrity(self) -> dict[str, int]:
+        """检查推文表完整性：主键重复、关键字段空值、时间字段完整性。
+
+        仅报告检查项与数量，不修正任何数据；is_quote 与 tweet_type 的
+        语义差异不在此处视为错误（保留原始数据含义）。
+        """
+        with self._connect() as connection:
+            total = connection.execute("SELECT COUNT(*) FROM twitter_posts").fetchone()[0]
+            duplicate_tweet_id = connection.execute(
+                "SELECT COUNT(*) FROM (SELECT tweet_id FROM twitter_posts "
+                "GROUP BY tweet_id HAVING COUNT(*) > 1)"
+            ).fetchone()[0]
+            null_tweet_id = connection.execute(
+                "SELECT COUNT(*) FROM twitter_posts WHERE tweet_id IS NULL OR tweet_id = ''"
+            ).fetchone()[0]
+            null_text = connection.execute(
+                "SELECT COUNT(*) FROM twitter_posts WHERE text IS NULL OR text = ''"
+            ).fetchone()[0]
+            null_created_at = connection.execute(
+                "SELECT COUNT(*) FROM twitter_posts "
+                "WHERE created_at_twitter IS NULL OR created_at_twitter = ''"
+            ).fetchone()[0]
+        return {
+            "total_rows": total,
+            "duplicate_tweet_id": duplicate_tweet_id,
+            "null_tweet_id": null_tweet_id,
+            "null_text": null_text,
+            "null_created_at_twitter": null_created_at,
+        }
+
     def get_by_tweet_id(self, tweet_id: str) -> dict | None:
         with self._connect() as connection:
             row = connection.execute(

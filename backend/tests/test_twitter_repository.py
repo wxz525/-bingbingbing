@@ -276,3 +276,40 @@ def test_all_32_original_fields_roundtrip(repo):
     assert record["last_snapshot_job_id"] == "173"
     assert record["created_at"] == "2026-07-07 15:13:02"
     assert record["updated_at"] == "2026-07-17 17:11:28"
+
+
+# ------------------------------------------------------------------ #
+# count / check_integrity
+# ------------------------------------------------------------------ #
+def test_count_empty(repo):
+    assert repo.count() == 0
+
+
+def test_count_after_import(repo):
+    repo.import_rows([_row(tweet_id="111"), _row(tweet_id="222")])
+    assert repo.count() == 2
+
+
+def test_check_integrity_clean(repo):
+    repo.import_rows([_row(tweet_id="111"), _row(tweet_id="222")])
+    integrity = repo.check_integrity()
+    assert integrity["total_rows"] == 2
+    assert integrity["duplicate_tweet_id"] == 0
+    assert integrity["null_tweet_id"] == 0
+    assert integrity["null_text"] == 0
+    assert integrity["null_created_at_twitter"] == 0
+
+
+def test_check_integrity_detects_anomalies(repo):
+    with repo._connect() as conn:
+        conn.execute(
+            "INSERT INTO twitter_posts (tweet_id, text, created_at_twitter) "
+            "VALUES ('ok', 'hello', '2026-01-01 00:00:00')"
+        )
+        conn.execute("INSERT INTO twitter_posts (tweet_id, text) VALUES ('bad', '')")
+    integrity = repo.check_integrity()
+    assert integrity["total_rows"] == 2
+    assert integrity["duplicate_tweet_id"] == 0
+    assert integrity["null_tweet_id"] == 0
+    assert integrity["null_text"] == 1
+    assert integrity["null_created_at_twitter"] == 1

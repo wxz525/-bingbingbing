@@ -219,6 +219,44 @@ class CalendarRepository:
         with self._connect() as connection:
             return connection.execute("SELECT COUNT(*) FROM event_calendar").fetchone()[0]
 
+    def query_events(
+        self,
+        start: str | None = None,
+        end: str | None = None,
+        home_country: int | None = None,
+        indicator: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict]:
+        """按日期范围 / 国家 / 指标名称查询经济日历事件。
+
+        返回按 occur_date、occur_time 升序排列的事件列表，每个元素保留全部
+        业务字段（含 former_raw、forecast_raw、fact_raw 原始值文本）。
+        home_country 为原始数字国家代码，不做名称映射。
+        """
+        sql = "SELECT * FROM event_calendar"
+        conditions: list[str] = []
+        params: list[Any] = []
+        if start:
+            conditions.append("occur_date >= ?")
+            params.append(start)
+        if end:
+            conditions.append("occur_date <= ?")
+            params.append(end)
+        if home_country is not None:
+            conditions.append("home_country = ?")
+            params.append(home_country)
+        if indicator:
+            conditions.append("indicator_name = ?")
+            params.append(indicator)
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        sql += " ORDER BY occur_date, occur_time LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+        with self._connect() as connection:
+            rows = connection.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
     def check_integrity(self) -> dict[str, int]:
         with self._connect() as connection:
             total = connection.execute("SELECT COUNT(*) FROM event_calendar").fetchone()[0]

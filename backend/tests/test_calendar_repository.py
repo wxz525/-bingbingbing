@@ -155,3 +155,89 @@ def test_news_db_guard():
     assert _is_news_index_db(Path("data/.news-index/news.db")) is True
     assert _is_news_index_db(Path("data/other/news.db")) is False
     assert _is_news_index_db(Path("data/.news-index/other.db")) is False
+
+
+# ------------------------------------------------------------------ #
+# query_events 查询接口
+# ------------------------------------------------------------------ #
+def _seed_events(repo):
+    repo.import_rows(
+        [
+            _row(date="2012-01-02", time="9:00", name="指标A", country=601),
+            _row(date="2012-01-02", time="10:00", name="指标B", country=601),
+            _row(date="2012-01-03", time="8:00", name="指标A", country=602),
+            _row(date="2012-01-04", time="9:30", name="指标A", country=601),
+        ]
+    )
+
+
+def test_query_events_no_filter(repo):
+    _seed_events(repo)
+    events = repo.query_events(limit=100)
+    assert len(events) == 4
+
+
+def test_query_events_date_range(repo):
+    _seed_events(repo)
+    events = repo.query_events(start="2012-01-03", end="2012-01-04", limit=100)
+    assert [e["occur_date"] for e in events] == ["2012-01-03", "2012-01-04"]
+
+
+def test_query_events_country_filter(repo):
+    _seed_events(repo)
+    events = repo.query_events(home_country=602, limit=100)
+    assert len(events) == 1
+    assert events[0]["home_country"] == 602
+
+
+def test_query_events_indicator_filter(repo):
+    _seed_events(repo)
+    events = repo.query_events(indicator="指标A", limit=100)
+    assert len(events) == 3
+    assert all(e["indicator_name"] == "指标A" for e in events)
+
+
+def test_query_events_combined_filter(repo):
+    _seed_events(repo)
+    events = repo.query_events(
+        start="2012-01-02", end="2012-01-03", home_country=601, indicator="指标A", limit=100
+    )
+    assert len(events) == 1
+    assert events[0]["occur_date"] == "2012-01-02"
+
+
+def test_query_events_pagination_and_sort(repo):
+    _seed_events(repo)
+    page1 = repo.query_events(limit=2, offset=0)
+    page2 = repo.query_events(limit=2, offset=2)
+    assert len(page1) == 2
+    assert len(page2) == 2
+    keys = [(e["occur_date"], e["occur_time"]) for e in page1 + page2]
+    assert keys == sorted(keys)
+    assert page1[0]["occur_date"] == "2012-01-02"
+    assert page1[0]["occur_time"] == "09:00"
+
+
+def test_query_events_empty_result(repo):
+    _seed_events(repo)
+    events = repo.query_events(start="2015-01-01", end="2015-12-31", limit=100)
+    assert events == []
+
+
+def test_query_events_raw_values_preserved(repo):
+    repo.import_rows(
+        [
+            _row(
+                date="2012-01-02", time="9:00", name="指标C", country=601,
+                former="52.0(初值52.1)", forecast="0-0.1", fact="未公布",
+            )
+        ]
+    )
+    events = repo.query_events(indicator="指标C", limit=100)
+    assert len(events) == 1
+    event = events[0]
+    assert event["indicator_former"] == 52.0
+    assert event["former_raw"] == "52.0(初值52.1)"
+    assert event["forecast_raw"] == "0-0.1"
+    assert event["fact_raw"] == "未公布"
+    assert event["indicator_fact"] is None

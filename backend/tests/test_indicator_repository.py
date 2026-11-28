@@ -117,3 +117,22 @@ def test_import_from_excel_real(tmp_path):
     assert stats2["inserted"] == 0
     assert stats2["skipped_existing"] == 281_166
     assert repository.check_integrity()["indicator_rows"] == 281_166
+
+
+# ------------------------------------------------------------------ #
+# count 接口
+# ------------------------------------------------------------------ #
+def test_count_empty(repo):
+    assert repo.count() == 0
+
+
+def test_count_after_import(repo):
+    repo.import_data(_metadata(), _observations())
+    assert repo.count() == 5
+
+
+def test_count_matches_observations(repo):
+    repo.import_data(_metadata(), _observations())
+    with repo._connect() as conn:
+        actual = conn.execute("SELECT COUNT(*) FROM indicator").fetchone()[0]
+    assert repo.count() == actual == 5

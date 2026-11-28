@@ -11,7 +11,7 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [name: string] }>()
 
 const WIDTH = 960
-const ROW_HEIGHT = 30
+const ROW_HEIGHT = 36
 const TOP = 8
 const NAME_WIDTH = 156
 const VALUE_WIDTH = 72
@@ -50,12 +50,12 @@ const rows = computed(() =>
       y,
       barX: Math.min(zeroX.value, endX),
       barWidth: Math.max(1, Math.abs(endX - zeroX.value)),
-      color: positive ? '#f56c6c' : '#67c23a',
+      tone: positive ? 'up' : 'down',
       labelX: positive ? endX + 6 : endX - 6,
       labelAnchor: positive ? 'start' : 'end',
       nameX: 12,
-      nameY: y + 13,
-      categoryY: y + 25,
+      nameY: y + 15,
+      categoryY: y + 29,
       text: `${positive ? '+' : ''}${(item.return_rate * 100).toFixed(2)}%`,
       selected: item.name === props.selectedName,
       hovered: item.name === hoveredName.value,
@@ -82,7 +82,7 @@ function shortName(name: string): string {
             :x="0"
             :y="row.y"
             :width="WIDTH"
-            height="28"
+            height="34"
             :class="[
               'ranking__row',
               row.selected ? 'ranking__row--selected' : '',
@@ -96,13 +96,21 @@ function shortName(name: string): string {
             {{ shortName(row.item.name) }}
           </text>
           <text :x="row.nameX" :y="row.categoryY" class="ranking__category">{{ row.item.category }}</text>
-          <rect :x="row.barX" :y="row.y + 7" :width="row.barWidth" height="14" :fill="row.color" fill-opacity="0.85" />
+          <rect
+            :x="row.barX"
+            :y="row.y + 9"
+            :width="row.barWidth"
+            height="16"
+            class="ranking__bar"
+            :class="`ranking__bar--${row.tone}`"
+            fill-opacity="0.9"
+          />
           <text
             :x="row.labelX"
-            :y="row.y + 18"
+            :y="row.y + 22"
             :text-anchor="row.labelAnchor"
             class="ranking__value"
-            :fill="row.color"
+            :class="`ranking__value--${row.tone}`"
           >
             {{ row.text }}
           </text>
@@ -134,38 +142,54 @@ function shortName(name: string): string {
 }
 
 .ranking__row--hover {
-  fill: #f7f9fc;
+  fill: var(--bg-hover);
 }
 
 .ranking__row--selected {
-  fill: #ecf5ff;
+  fill: var(--accent-soft);
 }
 
 .ranking__name {
-  font-size: 12px;
-  fill: #303133;
+  font-size: 15px;
+  fill: var(--text-primary);
   pointer-events: none;
 }
 
 .ranking__name--active {
   font-weight: 600;
-  fill: #409eff;
+  fill: var(--accent);
 }
 
 .ranking__category {
-  font-size: 10px;
-  fill: #c0c4cc;
+  font-size: 12px;
+  fill: var(--text-faint);
   pointer-events: none;
 }
 
 .ranking__value {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   pointer-events: none;
 }
 
+.ranking__bar--up {
+  fill: var(--up);
+}
+
+.ranking__bar--down {
+  fill: var(--down);
+}
+
+.ranking__value--up {
+  fill: var(--up);
+}
+
+.ranking__value--down {
+  fill: var(--down);
+}
+
 .ranking__zero {
-  stroke: #c0c4cc;
+  stroke: var(--chart-zero);
   stroke-width: 1;
   stroke-dasharray: 4 3;
   pointer-events: none;
@@ -174,7 +198,7 @@ function shortName(name: string): string {
 .ranking__empty {
   padding: 24px 0;
   font-size: 13px;
-  color: #909399;
+  color: var(--text-muted);
   text-align: center;
 }
 </style>

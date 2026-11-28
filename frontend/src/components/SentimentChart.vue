@@ -35,7 +35,7 @@ const bars = computed(() =>
       width: Math.max(1, bandWidth.value - 1),
       y: Math.min(zeroY.value, scoreY),
       height: Math.abs(zeroY.value - scoreY),
-      fill: point.score > 0 ? '#F56C6C' : point.score < 0 ? '#67C23A' : '#C0C4CC',
+      tone: point.score > 0 ? 'up' : point.score < 0 ? 'down' : 'flat',
       opacity: point.score === 0 ? 0.25 : 0.8,
       title: `${point.date}｜利好 ${point.bullish} · 利空 ${point.bearish} · 中性 ${point.neutral}（共 ${point.total} 条）`,
     }
@@ -96,11 +96,10 @@ const markers = computed(() => {
       const cx = PADDING.left + best * bandWidth.value + bandWidth.value / 2 + ((index % 3) - 1) * 5
       const cy = yFor(bucketScore) + (bucketScore >= 0 ? -12 : 12)
       const sentiment = summary.sentiment ?? 'neutral'
-      const color = sentiment === 'bullish' ? '#F56C6C' : sentiment === 'bearish' ? '#67C23A' : '#909399'
       const label =
         sentiment === 'bullish' ? '利好' : sentiment === 'bearish' ? '利空' : '中性'
       const title = `${summary.date ?? ''} ${summary.institution ?? ''}｜机构观点：${label}｜${summary.title}`
-      return { cx, cy, sentiment, color, title, hasShape: true }
+      return { cx, cy, sentiment, title, hasShape: true }
     })
     .filter((marker): marker is NonNullable<typeof marker> => marker !== null)
 })
@@ -140,7 +139,7 @@ const yLabels = [-1, -0.5, 0, 0.5, 1]
       <span class="legend-item"><i class="legend-swatch legend-swatch--ma"></i>7 期均值</span>
       <span class="legend-item">
         <svg width="14" height="14" viewBox="0 0 14 14">
-          <polygon points="7,2 2,11 12,11" fill="#F56C6C" />
+          <polygon points="7,2 2,11 12,11" class="legend-shape legend-shape--up" />
         </svg>
         机构观点（利涨/利跌/中性）
       </span>
@@ -168,7 +167,15 @@ const yLabels = [-1, -0.5, 0, 0.5, 1]
       />
       <g v-for="(bar, index) in bars" :key="`b-${index}`">
         <title>{{ bar.title }}</title>
-        <rect :x="bar.x" :y="bar.y" :width="bar.width" :height="bar.height" :fill="bar.fill" :fill-opacity="bar.opacity" />
+        <rect
+          :x="bar.x"
+          :y="bar.y"
+          :width="bar.width"
+          :height="bar.height"
+          class="sentiment-chart__bar"
+          :class="`sentiment-chart__bar--${bar.tone}`"
+          :fill-opacity="bar.opacity"
+        />
       </g>
       <path v-if="maPath" :d="maPath" class="sentiment-chart__ma" />
       <g v-for="(marker, index) in markers" :key="`m-${index}`">
@@ -176,10 +183,18 @@ const yLabels = [-1, -0.5, 0, 0.5, 1]
         <polygon
           v-if="marker.sentiment !== 'neutral'"
           :points="markerPoints(marker.cx, marker.cy, marker.sentiment)"
-          :fill="marker.color"
+          class="sentiment-chart__marker"
+          :class="`sentiment-chart__marker--${marker.sentiment}`"
           fill-opacity="0.95"
         />
-        <circle v-else :cx="marker.cx" :cy="marker.cy" r="4" :fill="marker.color" fill-opacity="0.9" />
+        <circle
+          v-else
+          :cx="marker.cx"
+          :cy="marker.cy"
+          r="4"
+          class="sentiment-chart__marker sentiment-chart__marker--neutral"
+          fill-opacity="0.9"
+        />
       </g>
       <g v-for="(label, index) in xLabels" :key="`x-${index}`">
         <text :x="label.x" :y="HEIGHT - 10" class="sentiment-chart__axis-text" text-anchor="middle">
@@ -204,8 +219,8 @@ const yLabels = [-1, -0.5, 0, 0.5, 1]
   flex-wrap: wrap;
   gap: 16px;
   margin-bottom: 8px;
-  font-size: 12px;
-  color: #606266;
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 
 .legend-item {
@@ -222,12 +237,12 @@ const yLabels = [-1, -0.5, 0, 0.5, 1]
 }
 
 .legend-swatch--bar {
-  background: linear-gradient(180deg, #f56c6c 50%, #67c23a 50%);
+  background: linear-gradient(180deg, var(--up) 50%, var(--down) 50%);
   opacity: 0.8;
 }
 
 .legend-swatch--ma {
-  background: #409eff;
+  background: var(--accent);
   height: 2px;
   border-radius: 1px;
 }
@@ -237,29 +252,29 @@ const yLabels = [-1, -0.5, 0, 0.5, 1]
 }
 
 .sentiment-chart__grid {
-  stroke: #ebeef5;
+  stroke: var(--chart-grid);
   stroke-width: 1;
 }
 
 .sentiment-chart__zero {
-  stroke: #909399;
+  stroke: var(--chart-axis);
   stroke-width: 1;
   stroke-dasharray: 4 3;
 }
 
 .sentiment-chart__ma {
   fill: none;
-  stroke: #409eff;
+  stroke: var(--accent);
   stroke-width: 2;
 }
 
 .sentiment-chart__axis-text {
-  font-size: 10px;
-  fill: #909399;
+  font-size: 13px;
+  fill: var(--chart-axis);
 }
 
 .sentiment-chart__empty {
   font-size: 13px;
-  fill: #909399;
+  fill: var(--chart-axis);
 }
 </style>

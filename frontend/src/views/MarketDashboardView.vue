@@ -11,6 +11,7 @@ import {
 import MarketCompareChart from '@/components/MarketCompareChart.vue'
 import MarketLineChart from '@/components/MarketLineChart.vue'
 import MarketRankingChart from '@/components/MarketRankingChart.vue'
+import StateQuadrantPanel from '@/components/StateQuadrantPanel.vue'
 import type {
   MarketAsset,
   MarketCompareResponse,
@@ -27,6 +28,14 @@ import {
 
 type RangeKey = '1m' | '3m' | '1y' | '3y' | 'all'
 type ViewMode = 'single' | 'compare' | 'ranking'
+
+const props = withDefaults(
+  defineProps<{
+    /** 从市场总览或其他页面跳转时带入的资产名称 */
+    initialAsset?: string | null
+  }>(),
+  { initialAsset: null },
+)
 
 const emit = defineEmits<{
   (event: 'open-research', key: string): void
@@ -358,7 +367,10 @@ async function loadAssets(): Promise<void> {
       errorMessage.value = '未在数据目录中找到行情文件'
       return
     }
-    const preferred = assets.value.find((asset) => asset.name === '沪深300') ?? assets.value[0]
+    const preferred =
+      assets.value.find((asset) => asset.name === props.initialAsset) ??
+      assets.value.find((asset) => asset.name === '沪深300') ??
+      assets.value[0]
     await selectAsset(preferred.name)
   } catch (error) {
     if (!isAbortError(error)) {
@@ -594,6 +606,16 @@ const rangeLabel = computed(
   () => RANGE_OPTIONS.find((item) => item.value === range.value)?.label ?? '',
 )
 
+watch(
+  () => props.initialAsset,
+  (name) => {
+    if (name && assets.value.some((asset) => asset.name === name) && name !== selectedName.value) {
+      viewMode.value = 'single'
+      void selectAsset(name)
+    }
+  },
+)
+
 onMounted(() => {
   void loadAssets()
   void loadIndicators()
@@ -651,7 +673,7 @@ onMounted(() => {
     <section class="market-view__main">
       <div class="market-view__header">
         <div class="market-view__title-block">
-          <h2 class="market-view__title">{{ selectedAsset?.name ?? '行情看板' }}</h2>
+          <h2 class="market-view__title">{{ selectedAsset?.name ?? '行情走势' }}</h2>
           <div class="market-view__subtitle">
             <span v-if="selectedAsset">{{ selectedAsset.category }} · {{ selectedAsset.wind_code }}</span>
             <el-tag v-if="selectedAsset" size="small" type="info" effect="plain">
@@ -736,6 +758,13 @@ onMounted(() => {
             :image-size="90"
           />
         </div>
+
+        <StateQuadrantPanel
+          v-if="series?.field === 'close' && visiblePoints.length > 60"
+          :points="visiblePoints"
+          :asset-name="selectedAsset?.name ?? ''"
+          :range-label="rangeLabel"
+        />
       </template>
 
       <template v-else-if="viewMode === 'compare'">
@@ -887,8 +916,8 @@ onMounted(() => {
   gap: 12px;
   padding: 18px 20px;
   border-radius: 10px;
-  background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-panel);
 }
 
 .market-view__related-head {
@@ -901,15 +930,15 @@ onMounted(() => {
 
 .market-view__related-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .market-view__related-hint {
   margin: 4px 0 0;
-  font-size: 12px;
-  color: #909399;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 .related-grid {
@@ -923,9 +952,9 @@ onMounted(() => {
   flex-direction: column;
   gap: 3px;
   padding: 12px 14px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #f8fafd;
+  background: var(--bg-panel-2);
   font-family: inherit;
   text-align: left;
   cursor: pointer;
@@ -933,32 +962,32 @@ onMounted(() => {
 }
 
 .related-card:hover {
-  border-color: #b3d8ff;
-  background: #f2f7ff;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .related-card__name {
   font-size: 12px;
-  color: #606266;
+  color: var(--text-secondary);
 }
 
 .related-card__value {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .related-card__change {
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .related-card__hint {
   margin-top: 4px;
-  font-size: 11px;
-  color: #409eff;
+  font-size: 13px;
+  color: var(--accent);
 }
 
 .market-view__related-empty {
@@ -966,7 +995,7 @@ onMounted(() => {
   margin: 0;
   padding: 12px 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .market-view__aside {
@@ -976,8 +1005,8 @@ onMounted(() => {
   gap: 12px;
   padding: 16px;
   border-radius: 10px;
-  background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-panel);
 }
 
 .market-view__assets {
@@ -998,7 +1027,7 @@ onMounted(() => {
   margin-bottom: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .market-group__count {
@@ -1015,30 +1044,31 @@ onMounted(() => {
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: #303133;
-  font-size: 13px;
+  color: var(--text-primary);
+  font-size: 15px;
   text-align: left;
   cursor: pointer;
   transition: background-color 0.15s ease;
 }
 
 .market-item:hover {
-  background: #f5f7fa;
+  background: var(--bg-hover);
 }
 
 .market-item--active {
-  background: #ecf5ff;
-  color: #409eff;
+  background: var(--select-bg);
+  box-shadow: inset 2px 0 0 var(--select-border);
+  color: var(--select-text);
   font-weight: 600;
 }
 
 .market-item--checked {
-  background: #f0f7ff;
-  color: #409eff;
+  background: var(--select-bg);
+  color: var(--select-text);
 }
 
 .market-item--disabled {
-  color: #c0c4cc;
+  color: var(--text-faint);
   cursor: not-allowed;
 }
 
@@ -1056,8 +1086,8 @@ onMounted(() => {
 }
 
 .market-item__meta {
-  font-size: 11px;
-  color: #c0c4cc;
+  font-size: 13px;
+  color: var(--text-faint);
 }
 
 .market-view__main {
@@ -1068,8 +1098,8 @@ onMounted(() => {
   gap: 16px;
   padding: 20px;
   border-radius: 10px;
-  background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-panel);
 }
 
 .market-view__header {
@@ -1090,14 +1120,14 @@ onMounted(() => {
 .market-view__hint {
   margin: 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .market-view__title {
   margin: 0;
-  font-size: 18px;
+  font-size: 24px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .market-view__subtitle {
@@ -1106,7 +1136,7 @@ onMounted(() => {
   gap: 8px;
   margin-top: 4px;
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .market-stats {
@@ -1121,18 +1151,18 @@ onMounted(() => {
   gap: 2px;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #f7f9fc;
+  background: var(--bg-panel-2);
 }
 
 .market-stat__label {
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .market-stat__value {
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .market-stat__value--small {
@@ -1140,16 +1170,16 @@ onMounted(() => {
 }
 
 .market-stat__hint {
-  font-size: 11px;
-  color: #c0c4cc;
+  font-size: 13px;
+  color: var(--text-faint);
 }
 
 .is-up {
-  color: #f56c6c;
+  color: var(--up);
 }
 
 .is-down {
-  color: #67c23a;
+  color: var(--down);
 }
 
 .market-view__chart {

@@ -1,20 +1,36 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 
-import { getMarketCompare, getMarketRanking, getMarketSeries, listMarketAssets } from '@/api/market'
+import {
+  getMarketCompare,
+  getMarketIndicators,
+  getMarketRanking,
+  getMarketSeries,
+  listMarketAssets,
+} from '@/api/market'
 import MarketCompareChart from '@/components/MarketCompareChart.vue'
 import MarketLineChart from '@/components/MarketLineChart.vue'
 import MarketRankingChart from '@/components/MarketRankingChart.vue'
 import type {
   MarketAsset,
   MarketCompareResponse,
+  MarketIndicatorSummary,
   MarketRankingResponse,
   MarketSeries,
 } from '@/types/market'
 import { isAbortError } from '@/utils/format'
+import {
+  formatIndicatorValue,
+  formatSpreadValue,
+  indicatorsForAsset,
+} from '@/utils/indicatorAnalysis'
 
 type RangeKey = '1m' | '3m' | '1y' | '3y' | 'all'
 type ViewMode = 'single' | 'compare' | 'ranking'
+
+const emit = defineEmits<{
+  (event: 'open-research', key: string): void
+}>()
 
 const RANGE_OPTIONS: { label: string; value: RangeKey; days: number | null }[] = [
   { label: '近1月', value: '1m', days: 31 },
@@ -42,9 +58,13 @@ const compareError = ref('')
 const rankingData = ref<MarketRankingResponse | null>(null)
 const rankingLoading = ref(false)
 const rankingError = ref('')
+const indicatorItems = ref<MarketIndicatorSummary[]>([])
+const indicatorLoading = ref(false)
+const indicatorError = ref('')
 
 let compareController: AbortController | null = null
 let rankingController: AbortController | null = null
+let indicatorController: AbortController | null = null
 
 let seriesController: AbortController | null = null
 
@@ -464,6 +484,75 @@ function onRankingSelect(name: string): void {
   void selectAsset(name)
 }
 
+function relatedValueText(summary: MarketIndicatorSummary | null): string {
+  if (!summary) {
+    return '--'
+  }
+  return summary.kind === 'spread'
+    ? formatSpreadValue(summary.latest, 'bp')
+    : formatIndicatorValue(summary.latest, { kind: 'ratio' })
+}
+
+function relatedChangeText(summary: MarketIndicatorSummary | null): string {
+  if (!summary) {
+    return '--'
+  }
+  if (summary.kind === 'spread') {
+    return formatSpreadValue(summary.change, 'bp', { signed: true })
+  }
+  if (summary.change_pct !== null && Number.isFinite(summary.change_pct)) {
+    return `${summary.change_pct > 0 ? '+' : ''}${summary.change_pct.toFixed(2)}%`
+  }
+  return `${summary.change > 0 ? '+' : ''}${summary.change.toFixed(2)}`
+}
+
+function relatedDirection(summary: MarketIndicatorSummary | null): 'up' | 'down' | 'flat' {
+  if (!summary || summary.change === 0) {
+    return 'flat'
+  }
+  return summary.change > 0 ? 'up' : 'down'
+}
+
+const relatedIndicators = computed(() => {
+  const name = selectedAsset.value?.name
+  if (!name) {
+    return []
+  }
+  return indicatorsForAsset(name).map((definition) => {
+    const summary = indicatorItems.value.find((item) => item.key === definition.key) ?? null
+    return { definition, summary }
+  })
+})
+
+function openRelatedResearch(key?: string): void {
+  emit('open-research', key ?? relatedIndicators.value[0]?.definition.key ?? 'gold_silver')
+}
+
+async function loadIndicators(): Promise<void> {
+  indicatorController?.abort()
+  const controller = new AbortController()
+  indicatorController = controller
+  indicatorLoading.value = true
+  indicatorError.value = ''
+  try {
+    const response = await getMarketIndicators(currentDays(), controller.signal)
+    if (indicatorController !== controller) {
+      return
+    }
+    indicatorItems.value = response.items
+  } catch (error) {
+    if (isAbortError(error) || indicatorController !== controller) {
+      return
+    }
+    indicatorItems.value = []
+    indicatorError.value = error instanceof Error ? error.message : '指标列表加载失败'
+  } finally {
+    if (indicatorController === controller) {
+      indicatorLoading.value = false
+    }
+  }
+}
+
 watch(viewMode, (mode) => {
   if (mode === 'compare') {
     if (!compareNames.value.length && selectedName.value) {
@@ -498,9 +587,17 @@ watch(range, () => {
   } else if (viewMode.value === 'ranking') {
     void loadRanking()
   }
+  void loadIndicators()
 })
 
-onMounted(loadAssets)
+const rangeLabel = computed(
+  () => RANGE_OPTIONS.find((item) => item.value === range.value)?.label ?? '',
+)
+
+onMounted(() => {
+  void loadAssets()
+  void loadIndicators()
+})
 </script>
 
 <template>
@@ -550,6 +647,7 @@ onMounted(loadAssets)
       </div>
     </aside>
 
+    <div class="market-view__content">
     <section class="market-view__main">
       <div class="market-view__header">
         <div class="market-view__title-block">
@@ -703,7 +801,68 @@ onMounted(loadAssets)
           />
         </div>
       </template>
+
     </section>
+
+    <section class="market-view__related">
+      <div class="market-view__related-head">
+        <div>
+          <h3 class="market-view__related-title">关联比值与利差</h3>
+          <p class="market-view__related-hint">
+            {{
+              selectedAsset
+                ? `与「${selectedAsset.name}」直接相关的指标摘要 · 区间跟随「${rangeLabel}」`
+                : '选择左侧标的后展示与其相关的指标'
+            }}
+          </p>
+        </div>
+        <el-button size="small" plain @click="openRelatedResearch()">查看完整研究</el-button>
+      </div>
+
+      <el-alert
+        v-if="indicatorError"
+        :title="indicatorError"
+        type="error"
+        :closable="false"
+        show-icon
+      />
+
+      <div v-loading="indicatorLoading" class="related-grid">
+        <button
+          v-for="entry in relatedIndicators"
+          :key="entry.definition.key"
+          type="button"
+          class="related-card"
+          @click="openRelatedResearch(entry.definition.key)"
+        >
+          <span class="related-card__name">{{ entry.definition.name }}</span>
+          <span class="related-card__value">{{ relatedValueText(entry.summary) }}</span>
+          <span
+            class="related-card__change"
+            :class="`related-card__change--${relatedDirection(entry.summary)}`"
+          >
+            {{
+              relatedDirection(entry.summary) === 'up'
+                ? '↑'
+                : relatedDirection(entry.summary) === 'down'
+                  ? '↓'
+                  : '·'
+            }}
+            {{ relatedChangeText(entry.summary) }}
+          </span>
+          <span class="related-card__hint">查看完整研究 →</span>
+        </button>
+
+        <p
+          v-if="!indicatorLoading && !indicatorError && !relatedIndicators.length"
+          class="market-view__related-empty"
+        >
+          当前标的暂无直接相关的比值或利差指标，可前往关联研究查看全部指标。
+        </p>
+      </div>
+    </section>
+
+    </div>
   </div>
 </template>
 
@@ -712,6 +871,102 @@ onMounted(loadAssets)
   display: flex;
   gap: 16px;
   align-items: stretch;
+}
+
+.market-view__content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.market-view__related {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+
+.market-view__related-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.market-view__related-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.market-view__related-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #909399;
+}
+
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.related-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  background: #f8fafd;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.related-card:hover {
+  border-color: #b3d8ff;
+  background: #f2f7ff;
+}
+
+.related-card__name {
+  font-size: 12px;
+  color: #606266;
+}
+
+.related-card__value {
+  font-size: 18px;
+  font-weight: 600;
+  color: #303133;
+  font-variant-numeric: tabular-nums;
+}
+
+.related-card__change {
+  font-size: 12px;
+  color: #909399;
+  font-variant-numeric: tabular-nums;
+}
+
+.related-card__hint {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #409eff;
+}
+
+.market-view__related-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 12px 0;
+  font-size: 12px;
+  color: #909399;
 }
 
 .market-view__aside {

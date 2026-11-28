@@ -189,3 +189,22 @@ class SentimentSeriesResponse(BaseModel):
     bucket: str
     points: list[SentimentPoint]
     summaries: list[SentimentSummaryPoint]
+
+
+class FuturesTurnoverPoint(BaseModel):
+    trade_date: date
+    turnover: float
+    unit: str
+
+
+class FuturesTurnoverListResponse(BaseModel):
+    items: list[FuturesTurnoverPoint]
+    total: int
+    limit: int | None = None
+    offset: int = 0
+
+
+class FuturesTurnoverDetailResponse(BaseModel):
+    trade_date: date
+    turnover: float
+    unit: str

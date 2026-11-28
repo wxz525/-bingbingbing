@@ -1,6 +1,10 @@
+from datetime import date
+
 from fastapi import APIRouter, Query, Request
 
 from app.schemas import (
+    FuturesTurnoverDetailResponse,
+    FuturesTurnoverListResponse,
     MarketAssetListResponse,
     MarketCompareResponse,
     MarketIndicatorListResponse,
@@ -20,6 +24,8 @@ market_router = APIRouter(prefix="/api/v1/market", tags=["market"])
 
 news_router = APIRouter(prefix="/api/v1", tags=["news"])
 
+futures_router = APIRouter(prefix="/api/v1/futures", tags=["futures"])
+
 
 def _market_service(request: Request):
     return request.app.state.market_service
@@ -27,6 +33,10 @@ def _market_service(request: Request):
 
 def _news_service(request: Request):
     return request.app.state.news_service
+
+
+def _futures_service(request: Request):
+    return request.app.state.futures_service
 
 
 @market_router.get("/assets", response_model=MarketAssetListResponse)
@@ -132,3 +142,19 @@ def sentiment_series(
     bucket: str = Query(default="week", pattern="^(day|week)$"),
 ) -> SentimentSeriesResponse:
     return _news_service(request).sentiment_series(topic, start, end, bucket)
+
+
+@futures_router.get("/turnover", response_model=FuturesTurnoverListResponse)
+def list_futures_turnover(
+    request: Request,
+    start: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    limit: int | None = Query(default=None, ge=1, le=10000),
+    offset: int = Query(default=0, ge=0),
+) -> FuturesTurnoverListResponse:
+    return _futures_service(request).list_turnover(start, end, limit, offset)
+
+
+@futures_router.get("/turnover/{trade_date}", response_model=FuturesTurnoverDetailResponse)
+def get_futures_turnover(request: Request, trade_date: date) -> FuturesTurnoverDetailResponse:
+    return _futures_service(request).get_turnover(trade_date.isoformat())

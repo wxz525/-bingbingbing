@@ -71,6 +71,34 @@
   --corr-neg-soft: #d9eded;
   --corr-mid: #e8e8e8;
   --corr-pos-soft: #eae2fb;
+
+  /* 统一选中态：低饱和浅紫 / 浅青，避免蓝色 */
+  --select-bg: #f1eafd;
+  --select-border: #8655e8;
+  --select-text: #5f2fc4;
+  --select-ring: rgba(134, 85, 232, 0.16);
+  --select-teal-bg: #e2f3f3;
+  --select-teal-border: #008f95;
+  --select-teal-text: #006f74;
+  --focus-ring: #1677e8;
+
+  /* 情境时间轴背景色带（红涨绿跌，高低波动以透明度区分） */
+  --scenario-up-low: rgba(237, 49, 85, 0.08);
+  --scenario-up-high: rgba(237, 49, 85, 0.22);
+  --scenario-down-low: rgba(0, 143, 97, 0.08);
+  --scenario-down-high: rgba(0, 143, 97, 0.22);
+
+  /* 资产识别色：仅用于区分组合成分，不代表涨跌 */
+  --asset-1: #8655e8;
+  --asset-2: #f07832;
+  --asset-3: #008f95;
+  --asset-4: #d69a00;
+  --asset-5: #d94f8a;
+  --asset-6: #1677e8;
+  --asset-7: #6b8e23;
+  --asset-8: #8c5a3c;
+
+  /* Element Plus 主色统一在下方 token 区映射，避免默认蓝色 */
 }
 
 :root[data-theme='black'] {
@@ -133,6 +161,29 @@
   --corr-neg-soft: rgba(0, 229, 195, 0.16);
   --corr-mid: #4d4d4d;
   --corr-pos-soft: rgba(170, 133, 255, 0.18);
+
+  --select-bg: rgba(170, 133, 255, 0.18);
+  --select-border: #aa85ff;
+  --select-text: #cbb3ff;
+  --select-ring: rgba(170, 133, 255, 0.22);
+  --select-teal-bg: rgba(0, 229, 195, 0.14);
+  --select-teal-border: #00e5c3;
+  --select-teal-text: #7dffe8;
+  --focus-ring: #00d5ff;
+
+  --scenario-up-low: rgba(255, 54, 94, 0.12);
+  --scenario-up-high: rgba(255, 54, 94, 0.28);
+  --scenario-down-low: rgba(0, 229, 143, 0.10);
+  --scenario-down-high: rgba(0, 229, 143, 0.24);
+
+  --asset-1: #aa85ff;
+  --asset-2: #ff9254;
+  --asset-3: #00e5c3;
+  --asset-4: #ffd166;
+  --asset-5: #ff8fc7;
+  --asset-6: #00d5ff;
+  --asset-7: #b6e35b;
+  --asset-8: #d3a27f;
 }
 
 :root {
@@ -144,12 +195,12 @@
   --fs-hero: 42px;
   --fs-metric: 40px;
   --fs-h1: 24px;
-  --fs-h2: 20px;
+  --fs-h2: 22px;
   --fs-nav: 18px;
   --fs-body: 17px;
   --fs-small: 15px;
   --fs-chart: 15px;
-  --fs-aux: 13px;
+  --fs-aux: 14px;
 
   --space-page-x: 40px;
   --space-block: 24px;
@@ -158,12 +209,13 @@
   --radius-control: 6px;
 
   /* Element Plus 映射 */
-  --el-color-primary: var(--accent);
-  --el-color-primary-light-3: var(--accent);
-  --el-color-primary-light-5: var(--accent-border);
-  --el-color-primary-light-7: var(--accent-border);
-  --el-color-primary-light-8: var(--accent-soft);
-  --el-color-primary-light-9: var(--accent-soft);
+  --el-color-primary: var(--select-border);
+  --el-color-primary-light-3: color-mix(in srgb, var(--select-border) 70%, var(--bg-panel));
+  --el-color-primary-light-5: color-mix(in srgb, var(--select-border) 50%, var(--bg-panel));
+  --el-color-primary-light-7: color-mix(in srgb, var(--select-border) 32%, var(--bg-panel));
+  --el-color-primary-light-8: color-mix(in srgb, var(--select-border) 22%, var(--bg-panel));
+  --el-color-primary-light-9: color-mix(in srgb, var(--select-border) 12%, var(--bg-panel));
+  --el-color-primary-dark-2: color-mix(in srgb, var(--select-border) 82%, #000000);
   --el-color-danger: var(--danger);
   --el-color-warning: var(--warn);
   --el-color-success: var(--down);
@@ -198,9 +250,11 @@
     --fs-hero: 36px;
     --fs-metric: 34px;
     --fs-h1: 22px;
-    --fs-h2: 19px;
+    --fs-h2: 22px;
     --fs-nav: 17px;
     --fs-body: 16px;
+    --fs-small: 15px;
+    --fs-aux: 14px;
     --space-page-x: 32px;
   }
 }
@@ -230,8 +284,8 @@ body {
 }
 
 ::selection {
-  background: var(--accent-soft);
-  color: var(--text-primary);
+  background: var(--select-bg);
+  color: var(--select-text);
 }
 
 /* 通用面板与标题层级 */
@@ -303,6 +357,31 @@ body {
   color: var(--neutral);
 }
 
+/* 键盘焦点态：与选中态区分，仅在键盘操作时出现 */
+button:focus-visible,
+[role='button']:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px dashed var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 通用选中态：背景 + 边框 + 字重 */
+.is-selected {
+  border-color: var(--select-border) !important;
+  background: var(--select-bg) !important;
+  color: var(--select-text) !important;
+  font-weight: 600;
+}
+
+.is-selected-teal {
+  border-color: var(--select-teal-border) !important;
+  background: var(--select-teal-bg) !important;
+  color: var(--select-teal-text) !important;
+  font-weight: 600;
+}
+
 /* Element Plus 在双主题下的细节修正 */
 .el-button {
   border-radius: var(--radius-control);
@@ -334,10 +413,19 @@ body {
 }
 
 .el-radio-button__original-radio:checked + .el-radio-button__inner {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
-  box-shadow: -1px 0 0 0 var(--accent);
+  background: var(--select-bg);
+  border-color: var(--select-border);
+  color: var(--select-text);
+  box-shadow: -1px 0 0 0 var(--select-border);
+}
+
+.el-select-dropdown__item.is-selected {
+  color: var(--select-text);
+  font-weight: 600;
+}
+
+.el-select-dropdown__item.is-hovering {
+  background: var(--bg-hover);
 }
 
 .el-tabs__item {

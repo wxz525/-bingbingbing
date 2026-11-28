@@ -233,9 +233,9 @@ const stats = computed(() => {
 }
 
 .asset-chip--active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  color: var(--select-text);
   font-weight: 600;
 }
 
@@ -268,9 +268,10 @@ const stats = computed(() => {
 .range-button--active {
   position: relative;
   z-index: 1;
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  color: var(--select-text);
+  font-weight: 600;
 }
 
 .multi__error {

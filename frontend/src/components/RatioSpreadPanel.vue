@@ -888,9 +888,10 @@ onBeforeUnmount(() => {
 }
 
 .filter-chip--active {
-  background: var(--accent-soft);
-  border-color: var(--syn-brand);
-  color: var(--syn-highlight);
+  background: var(--select-bg);
+  border-color: var(--select-border);
+  color: var(--select-text);
+  font-weight: 600;
 }
 
 .indicator-nav {
@@ -957,12 +958,12 @@ onBeforeUnmount(() => {
 }
 
 .indicator-row--active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
+  background: var(--select-bg);
+  border-color: var(--select-border);
 }
 
 .indicator-row--active::before {
-  background: var(--syn-highlight);
+  background: var(--select-border);
 }
 
 .indicator-row__body {
@@ -981,7 +982,7 @@ onBeforeUnmount(() => {
 }
 
 .indicator-row--active .indicator-row__name {
-  color: var(--syn-highlight);
+  color: var(--select-text);
   font-weight: 600;
 }
 
@@ -1023,7 +1024,7 @@ onBeforeUnmount(() => {
 }
 
 .indicator-row--active .indicator-row__spark path {
-  stroke: var(--syn-highlight);
+  stroke: var(--select-border);
 }
 
 .ratio-panel__nav-note {
@@ -1160,8 +1161,9 @@ onBeforeUnmount(() => {
 }
 
 .toggle-group__item--active {
-  background: var(--accent-soft);
-  color: var(--syn-highlight);
+  background: var(--select-bg);
+  color: var(--select-text);
+  font-weight: 600;
 }
 
 .study-note {

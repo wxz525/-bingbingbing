@@ -11,6 +11,7 @@ import {
 import MarketCompareChart from '@/components/MarketCompareChart.vue'
 import MarketLineChart from '@/components/MarketLineChart.vue'
 import MarketRankingChart from '@/components/MarketRankingChart.vue'
+import StateQuadrantPanel from '@/components/StateQuadrantPanel.vue'
 import type {
   MarketAsset,
   MarketCompareResponse,
@@ -757,6 +758,13 @@ onMounted(() => {
             :image-size="90"
           />
         </div>
+
+        <StateQuadrantPanel
+          v-if="series?.field === 'close' && visiblePoints.length > 60"
+          :points="visiblePoints"
+          :asset-name="selectedAsset?.name ?? ''"
+          :range-label="rangeLabel"
+        />
       </template>
 
       <template v-else-if="viewMode === 'compare'">
@@ -1048,14 +1056,15 @@ onMounted(() => {
 }
 
 .market-item--active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--select-bg);
+  box-shadow: inset 2px 0 0 var(--select-border);
+  color: var(--select-text);
   font-weight: 600;
 }
 
 .market-item--checked {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--select-bg);
+  color: var(--select-text);
 }
 
 .market-item--disabled {

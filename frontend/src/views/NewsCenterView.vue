@@ -27,6 +27,8 @@ import SentimentChart from '@/components/SentimentChart.vue'
 const NEWS_PAGE_SIZE = 20
 const SUMMARY_PAGE_SIZE = 20
 const POLL_INTERVAL = 5000
+/** 新闻情绪强度图暂时隐藏，保留组件与接口以便后续恢复 */
+const SHOW_SENTIMENT_CHART = false
 
 const TOPIC_OPTIONS = [
   { value: 'macro', label: '宏观政策' },
@@ -61,7 +63,7 @@ const SENTIMENT_TYPE: Record<string, 'success' | 'info' | 'danger'> = {
   bearish: 'success',
 }
 
-const activeSection = ref<'news' | 'summaries'>('news')
+const activeSection = ref<'news' | 'summaries' | 'sentiment'>('news')
 
 const newsMeta = ref<NewsMeta | null>(null)
 const newsKeyword = ref('')
@@ -103,6 +105,14 @@ const sentimentBucket = ref<'day' | 'week'>('week')
 const sentimentRange = ref<[string, string] | null>(null)
 const sentimentLoading = ref(false)
 const sentimentError = ref('')
+
+const expandedTopics = ref<string[]>([])
+const eventTopic = ref('')
+const eventSentiment = ref('')
+const eventRange = ref<[string, string] | null>(null)
+const eventItems = ref<NewsListItem[]>([])
+const eventLoading = ref(false)
+const eventError = ref('')
 
 let newsController: AbortController | null = null
 let summaryController: AbortController | null = null
@@ -438,6 +448,58 @@ function reloadSentimentSeries(): void {
   void loadSentimentSeries()
 }
 
+function selectSentimentTopic(topic: string): void {
+  sentimentTopic.value = topic
+  reloadSentimentSeries()
+}
+
+function isTopicExpanded(topic: string): boolean {
+  return expandedTopics.value.includes(topic)
+}
+
+function toggleTopicDetail(topic: string): void {
+  expandedTopics.value = isTopicExpanded(topic)
+    ? expandedTopics.value.filter((item) => item !== topic)
+    : [...expandedTopics.value, topic]
+}
+
+/** 重要市场事件：直接复用已有新闻列表，不构造未经整理的结构化事件 */
+async function loadEvents(): Promise<void> {
+  eventLoading.value = true
+  eventError.value = ''
+  try {
+    const response = await listNews({
+      topics: eventTopic.value ? [eventTopic.value] : undefined,
+      sentiment: eventSentiment.value || undefined,
+      start: eventRange.value?.[0],
+      end: eventRange.value?.[1],
+      pageSize: 8,
+    })
+    eventItems.value = response.items
+  } catch (error) {
+    if (isAbortError(error)) {
+      return
+    }
+    eventItems.value = []
+    eventError.value = toErrorMessage(error, '重要事件加载失败，请稍后重试')
+  } finally {
+    eventLoading.value = false
+  }
+}
+
+function openEvent(item: NewsListItem): void {
+  activeSection.value = 'news'
+  newsKeyword.value = ''
+  newsRange.value = null
+  newsTopic.value = ''
+  newsLevel.value = ''
+  newsSentiment.value = ''
+  newsPage.value = 1
+  newsItems.value = []
+  void loadNews()
+  void selectNews(item)
+}
+
 function formatCount(value: number): string {
   if (value >= 10000) {
     return `${(value / 10000).toFixed(1)} 万`
@@ -465,6 +527,7 @@ onMounted(() => {
   void loadSummaries()
   void loadSentimentOverview()
   void loadSentimentSeries()
+  void loadEvents()
 })
 
 onBeforeUnmount(() => {
@@ -895,8 +958,8 @@ onBeforeUnmount(() => {
         </div>
       </el-tab-pane>
 
-      <el-tab-pane label="情绪指数" name="sentiment">
-        <div class="news-toolbar">
+      <el-tab-pane label="主题与事件" name="sentiment">
+        <div v-if="SHOW_SENTIMENT_CHART" class="news-toolbar">
           <el-select
             v-model="sentimentTopic"
             class="news-toolbar__filter"
@@ -929,7 +992,7 @@ onBeforeUnmount(() => {
         </div>
 
         <el-alert
-          v-if="sentimentError"
+          v-if="sentimentError && SHOW_SENTIMENT_CHART"
           class="news-center__alert"
           type="error"
           :closable="false"
@@ -937,64 +1000,193 @@ onBeforeUnmount(() => {
           :title="sentimentError"
         />
 
-        <div class="sentiment-topics" v-loading="sentimentOverviewLoading">
-          <button
-            v-for="topic in sentimentOverview?.topics ?? []"
-            :key="topic.topic"
-            type="button"
-            class="sentiment-card"
-            :class="{ 'sentiment-card--active': topic.topic === sentimentTopic }"
-            @click="sentimentTopic = topic.topic; reloadSentimentSeries()"
-          >
-            <span class="sentiment-card__label">{{ TOPIC_LABEL[topic.topic] ?? topic.topic }}</span>
-            <span class="sentiment-card__stack" aria-hidden="true">
-              <i
-                class="sentiment-card__stack-seg sentiment-card__stack-seg--bull"
-                :style="{ width: share(topic.news_bullish, topic.news_total) }"
-              ></i>
-              <i
-                class="sentiment-card__stack-seg sentiment-card__stack-seg--neutral"
-                :style="{ width: share(topic.news_neutral, topic.news_total) }"
-              ></i>
-              <i
-                class="sentiment-card__stack-seg sentiment-card__stack-seg--bear"
-                :style="{ width: share(topic.news_bearish, topic.news_total) }"
-              ></i>
-            </span>
-            <span class="sentiment-card__legend">
-              <span class="sentiment-card__legend-item">
-                <i class="sentiment-card__dot sentiment-card__dot--bull"></i>
-                利好 {{ formatCount(topic.news_bullish) }}（{{ shareText(topic.news_bullish, topic.news_total) }}）
-              </span>
-              <span class="sentiment-card__legend-item">
-                <i class="sentiment-card__dot sentiment-card__dot--neutral"></i>
-                中性 {{ formatCount(topic.news_neutral) }}（{{ shareText(topic.news_neutral, topic.news_total) }}）
-              </span>
-              <span class="sentiment-card__legend-item">
-                <i class="sentiment-card__dot sentiment-card__dot--bear"></i>
-                利空 {{ formatCount(topic.news_bearish) }}（{{ shareText(topic.news_bearish, topic.news_total) }}）
-              </span>
-            </span>
-            <span class="sentiment-card__meta">
-              新闻共 {{ formatCount(topic.news_total) }} 条
-            </span>
-            <span class="sentiment-card__meta sentiment-card__meta--summary">
-              机构摘要 {{ formatCount(topic.summary_total) }} 篇 · 利好 {{ formatCount(topic.summary_bullish) }} / 利空 {{ formatCount(topic.summary_bearish) }}
-            </span>
-          </button>
-          <el-empty
-            v-if="!sentimentOverviewLoading && !(sentimentOverview?.topics?.length)"
-            description="暂无主题情绪概览"
-            :image-size="60"
-          />
-        </div>
+        <section class="topic-section">
+          <div class="topic-section__head">
+            <div>
+              <h3 class="topic-section__title">主题情绪分布</h3>
+              <p class="topic-section__hint">
+                基于已有新闻标签统计。情绪标签只描述资讯文本倾向，不代表未来市场涨跌预测。
+              </p>
+            </div>
+            <span class="data-hint">新闻情绪强度图暂时下线 · 接口与组件保留</span>
+          </div>
 
-        <div class="sentiment-chart-wrap" v-loading="sentimentLoading">
+          <div class="sentiment-topics" v-loading="sentimentOverviewLoading">
+            <div
+              v-for="topic in sentimentOverview?.topics ?? []"
+              :key="topic.topic"
+              class="sentiment-card"
+              :class="{ 'sentiment-card--active': topic.topic === sentimentTopic }"
+              role="button"
+              tabindex="0"
+              @click="selectSentimentTopic(topic.topic)"
+              @keydown.enter="selectSentimentTopic(topic.topic)"
+            >
+              <span class="sentiment-card__head-row">
+                <span class="sentiment-card__label">{{ TOPIC_LABEL[topic.topic] ?? topic.topic }}</span>
+                <span class="sentiment-card__total">{{ formatCount(topic.news_total) }} 条</span>
+              </span>
+              <span class="sentiment-card__stack" aria-hidden="true">
+                <i
+                  class="sentiment-card__stack-seg sentiment-card__stack-seg--bull"
+                  :style="{ width: share(topic.news_bullish, topic.news_total) }"
+                ></i>
+                <i
+                  class="sentiment-card__stack-seg sentiment-card__stack-seg--neutral"
+                  :style="{ width: share(topic.news_neutral, topic.news_total) }"
+                ></i>
+                <i
+                  class="sentiment-card__stack-seg sentiment-card__stack-seg--bear"
+                  :style="{ width: share(topic.news_bearish, topic.news_total) }"
+                ></i>
+              </span>
+              <span class="sentiment-card__ratio">
+                利好 {{ shareText(topic.news_bullish, topic.news_total) }} ·
+                中性 {{ shareText(topic.news_neutral, topic.news_total) }} ·
+                利空 {{ shareText(topic.news_bearish, topic.news_total) }}
+              </span>
+
+              <button
+                type="button"
+                class="sentiment-card__toggle"
+                @click.stop="toggleTopicDetail(topic.topic)"
+              >
+                {{ isTopicExpanded(topic.topic) ? '收起明细' : '展开明细' }}
+              </button>
+
+              <div v-if="isTopicExpanded(topic.topic)" class="sentiment-card__detail">
+                <span class="sentiment-card__legend">
+                  <span class="sentiment-card__legend-item">
+                    <i class="sentiment-card__dot sentiment-card__dot--bull"></i>
+                    利好 {{ formatCount(topic.news_bullish) }}
+                  </span>
+                  <span class="sentiment-card__legend-item">
+                    <i class="sentiment-card__dot sentiment-card__dot--neutral"></i>
+                    中性 {{ formatCount(topic.news_neutral) }}
+                  </span>
+                  <span class="sentiment-card__legend-item">
+                    <i class="sentiment-card__dot sentiment-card__dot--bear"></i>
+                    利空 {{ formatCount(topic.news_bearish) }}
+                  </span>
+                </span>
+                <span class="sentiment-card__meta sentiment-card__meta--summary">
+                  机构摘要 {{ formatCount(topic.summary_total) }} 篇 · 利好
+                  {{ formatCount(topic.summary_bullish) }} / 利空
+                  {{ formatCount(topic.summary_bearish) }}
+                </span>
+              </div>
+            </div>
+            <el-empty
+              v-if="!sentimentOverviewLoading && !(sentimentOverview?.topics?.length)"
+              description="暂无主题情绪概览"
+              :image-size="60"
+            />
+          </div>
+        </section>
+
+        <div v-if="SHOW_SENTIMENT_CHART" class="sentiment-chart-wrap" v-loading="sentimentLoading">
           <SentimentChart
             :points="sentimentSeries?.points ?? []"
             :summaries="sentimentSeries?.summaries ?? []"
           />
         </div>
+
+        <section class="event-section">
+          <div class="event-section__head">
+            <div>
+              <h3 class="event-section__title">重要市场事件</h3>
+              <p class="event-section__hint">
+                直接复用已有财经资讯，不构造经济日历、宏观指标或机构观点；点击事件查看原文。
+              </p>
+            </div>
+            <div class="event-filters">
+              <el-select
+                v-model="eventTopic"
+                class="event-filter"
+                placeholder="全部类别"
+                clearable
+                @change="loadEvents"
+              >
+                <el-option
+                  v-for="opt in TOPIC_OPTIONS"
+                  :key="opt.value"
+                  :value="opt.value"
+                  :label="opt.label"
+                />
+              </el-select>
+              <el-select
+                v-model="eventSentiment"
+                class="event-filter"
+                placeholder="全部情绪"
+                clearable
+                @change="loadEvents"
+              >
+                <el-option
+                  v-for="opt in SENTIMENT_OPTIONS"
+                  :key="opt.value"
+                  :value="opt.value"
+                  :label="opt.label"
+                />
+              </el-select>
+              <el-date-picker
+                v-model="eventRange"
+                type="daterange"
+                value-format="YYYY-MM-DD"
+                start-placeholder="开始日期"
+                end-placeholder="结束日期"
+                class="event-range"
+                @change="loadEvents"
+              />
+            </div>
+          </div>
+
+          <el-alert
+            v-if="eventError"
+            class="news-center__alert"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="eventError"
+          />
+
+          <div v-loading="eventLoading" class="event-list">
+            <button
+              v-for="item in eventItems"
+              :key="item.id"
+              type="button"
+              class="event-item"
+              @click="openEvent(item)"
+            >
+              <span class="event-item__date">{{ item.date ?? '日期未知' }}</span>
+              <span class="event-item__main">
+                <span class="event-item__title">{{ item.title }}</span>
+                <span class="event-item__meta">
+                  <span v-if="item.source">{{ item.source }}</span>
+                  <span v-for="topic in item.topics" :key="topic">
+                    {{ TOPIC_LABEL[topic] ?? topic }}
+                  </span>
+                </span>
+              </span>
+              <span class="event-item__tags">
+                <el-tag
+                  v-if="item.sentiment && SENTIMENT_TYPE[item.sentiment]"
+                  :type="SENTIMENT_TYPE[item.sentiment]"
+                  size="small"
+                  effect="light"
+                  round
+                >
+                  {{ SENTIMENT_OPTIONS.find((o) => o.value === item.sentiment)?.label ?? item.sentiment }}
+                </el-tag>
+                <span class="event-item__action">查看正文 →</span>
+              </span>
+            </button>
+            <el-empty
+              v-if="!eventLoading && !eventItems.length"
+              description="暂无匹配的重要事件"
+              :image-size="70"
+            />
+          </div>
+        </section>
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -1078,7 +1270,8 @@ onBeforeUnmount(() => {
 }
 
 .news-item--active {
-  background: var(--accent-soft);
+  background: var(--select-bg);
+  box-shadow: inset 2px 0 0 var(--select-border);
 }
 
 .news-item__title {
@@ -1088,7 +1281,7 @@ onBeforeUnmount(() => {
 }
 
 .news-item--active .news-item__title {
-  color: var(--accent);
+  color: var(--select-text);
   font-weight: 600;
 }
 
@@ -1265,8 +1458,13 @@ onBeforeUnmount(() => {
 }
 
 .sentiment-card--active {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent) inset;
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  box-shadow: none;
+}
+
+.sentiment-card--active .sentiment-card__label {
+  color: var(--select-text);
 }
 
 .sentiment-card__label {
@@ -1350,5 +1548,186 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px;
+}
+
+.sentiment-card__head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sentiment-card__total {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sentiment-card__ratio {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.sentiment-card__toggle {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--select-text);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sentiment-card__toggle:hover {
+  text-decoration: underline;
+}
+
+.sentiment-card__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.topic-section {
+  margin-top: 8px;
+}
+
+.topic-section__head,
+.event-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.topic-section__title,
+.event-section__title {
+  margin: 0;
+  font-size: var(--fs-h1);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.topic-section__hint,
+.event-section__hint {
+  margin: 6px 0 0;
+  max-width: 680px;
+  font-size: var(--fs-aux);
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.event-section {
+  margin-top: 26px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.event-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.event-filter {
+  width: 132px;
+}
+
+.event-range {
+  max-width: 250px;
+}
+
+.event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 80px;
+}
+
+.event-item {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-panel);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.event-item:hover {
+  border-color: var(--select-border);
+  background: var(--bg-hover);
+}
+
+.event-item__date {
+  font-size: var(--fs-aux);
+  color: var(--text-muted);
+}
+
+.event-item__main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.event-item__title {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.event-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.event-item__tags {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.event-item__action {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--select-text);
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .news-body {
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .news-list {
+    flex: 1 1 auto;
+    width: 100%;
+    max-height: 420px;
+  }
+
+  .event-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .event-item__tags {
+    justify-content: space-between;
+  }
 }
 </style>

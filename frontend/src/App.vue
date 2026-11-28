@@ -236,7 +236,9 @@ function openCorrelation(): void {
 }
 
 .app-nav__item--active {
-  color: var(--text-primary);
+  background: var(--select-bg);
+  box-shadow: inset 0 0 0 1px var(--select-border);
+  color: var(--select-text);
   font-weight: 600;
 }
 
@@ -248,7 +250,7 @@ function openCorrelation(): void {
   bottom: 0;
   height: 2px;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--select-border);
 }
 
 .app-bar__actions {

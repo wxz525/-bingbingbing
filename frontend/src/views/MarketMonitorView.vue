@@ -99,8 +99,9 @@ function selectTab(key: MonitorView): void {
 }
 
 .monitor-tab--active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  box-shadow: inset 0 0 0 1px var(--select-ring);
 }
 
 .monitor-tab__label {
@@ -110,7 +111,8 @@ function selectTab(key: MonitorView): void {
 }
 
 .monitor-tab--active .monitor-tab__label {
-  color: var(--accent);
+  color: var(--select-text);
+  font-weight: 600;
 }
 
 .monitor-tab__hint {

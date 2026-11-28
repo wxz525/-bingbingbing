@@ -31,6 +31,18 @@ const RANGES: { key: RangeKey; label: string; days: number }[] = [
   { key: '3y', label: '近 3 年', days: 1096 },
 ]
 
+const props = withDefaults(
+  defineProps<{
+    /** 仅使用指定日期的收益样本（用于情境相关性） */
+    restrictDates?: string[] | null
+    /** 当前研究范围的说明，例如情境名称 */
+    scopeLabel?: string
+    /** 情境模式下隐藏滚动相关性 */
+    showRolling?: boolean
+  }>(),
+  { restrictDates: null, scopeLabel: '', showRolling: true },
+)
+
 const { isDark } = useTheme()
 
 const selected = ref<string[]>([...CORE_ASSETS])
@@ -105,6 +117,13 @@ watch([selected, range], () => {
   void load()
 })
 
+watch(
+  () => props.restrictDates,
+  () => {
+    activePair.value = null
+  },
+)
+
 function toggleAsset(name: string): void {
   if (selected.value.includes(name)) {
     if (selected.value.length <= 2) {
@@ -121,10 +140,29 @@ const aligned = computed<AlignedSeries | null>(() => {
   if (names.length < 2) {
     return null
   }
-  return alignReturns(
+  const base = alignReturns(
     names.map((name) => ({ name, points: sliceByDays(seriesMap.value[name], rangeDays.value) })),
     40,
   )
+  if (!base) {
+    return null
+  }
+  const filter = props.restrictDates
+  if (!filter || !filter.length) {
+    return base
+  }
+  const allowed = new Set(filter)
+  const indices = base.dates
+    .map((date, index) => (allowed.has(date) ? index : -1))
+    .filter((index) => index >= 0)
+  if (indices.length < 20) {
+    return null
+  }
+  const returns: Record<string, number[]> = {}
+  for (const name of Object.keys(base.returns)) {
+    returns[name] = indices.map((index) => base.returns[name][index])
+  }
+  return { dates: indices.map((index) => base.dates[index]), returns }
 })
 
 const names = computed(() => (aligned.value ? Object.keys(aligned.value.returns) : []))
@@ -256,6 +294,10 @@ function cellText(value: number | null): string {
   return value === null ? '--' : value.toFixed(2)
 }
 
+function isActiveName(name: string): boolean {
+  return !!activePair.value && (activePair.value.a === name || activePair.value.b === name)
+}
+
 function selectCell(a: string, b: string): void {
   if (a === b) {
     return
@@ -314,17 +356,38 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
       <section class="matrix-panel">
         <div class="matrix-panel__head">
           <h3 class="matrix-panel__title">资产相关性矩阵</h3>
-          <span class="data-hint">日收益率 · 共同交易日 {{ sampleCount }} 个</span>
+          <span class="data-hint">
+            日收益率 · 共同交易日 {{ sampleCount }} 个
+            <template v-if="scopeLabel"> · {{ scopeLabel }}</template>
+          </span>
+        </div>
+
+        <div v-if="activePair" class="matrix-panel__focus">
+          <span class="matrix-panel__focus-label">当前研究</span>
+          <span class="matrix-panel__focus-names">{{ activePair.a }} × {{ activePair.b }}</span>
+          <span class="matrix-panel__focus-value">
+            r = {{ activeCorrelation === null ? '--' : activeCorrelation.toFixed(2) }}
+          </span>
+          <span class="matrix-panel__focus-hint">样本 {{ sampleCount }} 个交易日</span>
         </div>
 
         <div v-if="loading" class="matrix-panel__loading">相关性计算中</div>
         <div v-else-if="matrix.length" class="matrix-scroll">
           <div class="matrix" :style="{ gridTemplateColumns: `120px repeat(${names.length}, minmax(64px, 1fr))` }">
             <div class="matrix__corner">资产</div>
-            <div v-for="name in names" :key="`h-${name}`" class="matrix__head">{{ name }}</div>
+            <div
+              v-for="name in names"
+              :key="`h-${name}`"
+              class="matrix__head"
+              :class="{ 'matrix__head--active': isActiveName(name) }"
+            >
+              {{ name }}
+            </div>
 
             <template v-for="(row, rowIndex) in matrix" :key="`r-${names[rowIndex]}`">
-              <div class="matrix__row-label">{{ names[rowIndex] }}</div>
+              <div class="matrix__row-label" :class="{ 'matrix__row-label--active': isActiveName(names[rowIndex]) }">
+                {{ names[rowIndex] }}
+              </div>
               <button
                 v-for="(value, colIndex) in row"
                 :key="`c-${rowIndex}-${colIndex}`"
@@ -391,7 +454,7 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
       </aside>
     </div>
 
-    <section class="rolling">
+    <section v-if="showRolling" class="rolling">
       <div class="rolling__head">
         <div>
           <h3 class="rolling__title">滚动相关性</h3>
@@ -485,9 +548,9 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 }
 
 .corr-chip--active {
-  border-color: var(--purple);
-  background: var(--purple-soft);
-  color: var(--purple);
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  color: var(--select-text);
   font-weight: 600;
 }
 
@@ -520,9 +583,10 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 .range-button--active {
   position: relative;
   z-index: 1;
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  color: var(--select-text);
+  font-weight: 600;
 }
 
 .corr__error {
@@ -623,6 +687,53 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
   line-height: 1.25;
 }
 
+.matrix__head--active,
+.matrix__row-label--active {
+  color: var(--select-text);
+  font-weight: 700;
+}
+
+.matrix__head--active {
+  background: var(--select-bg);
+  border-radius: 4px;
+}
+
+.matrix-panel__focus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--select-border);
+  border-radius: var(--radius-control);
+  background: var(--select-bg);
+  box-shadow: inset 0 0 0 1px var(--select-ring);
+}
+
+.matrix-panel__focus-label {
+  font-size: var(--fs-aux);
+  color: var(--select-text);
+  font-weight: 600;
+}
+
+.matrix-panel__focus-names {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.matrix-panel__focus-value {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--select-text);
+}
+
+.matrix-panel__focus-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 .matrix__cell {
   display: flex;
   align-items: center;
@@ -640,7 +751,7 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 }
 
 .matrix__cell:hover {
-  border-color: var(--text-primary);
+  border-color: var(--border-strong);
 }
 
 .matrix__cell--diagonal {
@@ -653,8 +764,17 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 }
 
 .matrix__cell--active {
-  border-color: var(--text-primary);
-  box-shadow: 0 0 0 2px var(--bg-page) inset;
+  position: relative;
+  z-index: 2;
+  border-color: var(--select-border);
+  box-shadow:
+    inset 0 0 0 2px var(--bg-panel),
+    inset 0 0 0 4px var(--select-border);
+  font-weight: 800;
+}
+
+.matrix__cell--active:hover {
+  border-color: var(--select-border);
 }
 
 .corr-legend {
@@ -728,8 +848,9 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 }
 
 .pair-item--active {
-  border-color: var(--purple);
-  background: var(--purple-soft);
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  box-shadow: inset 0 0 0 1px var(--select-ring);
 }
 
 .pair-item__names {

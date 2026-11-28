@@ -7,16 +7,15 @@ import type { MarketAsset, MarketRankingItem, MarketSeries } from '@/types/marke
 import type { NewsListItem } from '@/types/news'
 import { isAbortError } from '@/utils/format'
 import {
-  annualizedVolatility,
   alignReturns,
-  maxDrawdown,
+  annualizedVolatility,
+  historicalPercentile,
   pairwiseCorrelations,
   periodStats,
-  rollingStateSamples,
+  rollingVolatility,
   validPoints,
   type PairCorrelation,
   type Point,
-  type StateSample,
 } from '@/utils/marketOverview'
 
 const emit = defineEmits<{
@@ -50,11 +49,22 @@ const STATE_OPTIONS = [
   { name: '纳斯达克100', label: '纳斯达克100' },
 ]
 
+type RangeKey = '1m' | '3m' | '1y' | '3y' | 'all'
+
+const RANGE_OPTIONS: { key: RangeKey; label: string; days: number | null }[] = [
+  { key: '1m', label: '近1月', days: 31 },
+  { key: '3m', label: '近3月', days: 92 },
+  { key: '1y', label: '近1年', days: 366 },
+  { key: '3y', label: '近3年', days: 1096 },
+  { key: 'all', label: '全部', days: null },
+]
+
 const assets = ref<MarketAsset[]>([])
 const seriesMap = ref<Record<string, MarketSeries>>({})
 const ranking = ref<MarketRankingItem[]>([])
 const latestNews = ref<NewsListItem[]>([])
 const stateAsset = ref('沪深300')
+const stateRange = ref<RangeKey>('1y')
 
 const loading = ref(true)
 const errorMessage = ref('')
@@ -77,10 +87,8 @@ function sliceByDays(points: Point[], days: number): Point[] {
   return index <= 0 ? list : list.slice(index)
 }
 
-/** 最近一年交易日窗口 */
-function yearSlice(points: Point[]): Point[] {
-  const oneYear = sliceByDays(points, 366)
-  return oneYear.length > 30 ? oneYear : points.slice(-250)
+function sliceByRange(points: Point[], days: number | null): Point[] {
+  return days === null ? validPoints(points) : sliceByDays(points, days)
 }
 
 async function loadAll(): Promise<void> {
@@ -241,144 +249,199 @@ const latestDataDate = computed(() => {
   return dates.length ? dates[dates.length - 1] : ''
 })
 
-interface StateMetrics {
-  changePct: number | null
-  volatility: number | null
-  volPercentile: number | null
-  samples: StateSample[]
-  current: StateSample | null
-  medianVol: number | null
-  drawdown: number | null
-  rangeLabel: string
-  count: number
-}
+/* ---------- 市场状态：所选区间行情与派生特征 ---------- */
 
-const stateMetrics = computed<StateMetrics>(() => {
-  const points = seriesPoints(stateAsset.value)
-  const year = yearSlice(points)
-  const stats = periodStats(year)
-  const volatility = annualizedVolatility(year)
-  const samples = rollingStateSamples(year, 40, 4)
-  const current: StateSample | null =
-    samples.length > 0
-      ? samples[samples.length - 1]
-      : stats && volatility !== null && stats.changePct !== null
-        ? { date: stats.lastDate, changePct: stats.changePct, volatility }
-        : null
+const rangeOption = computed(
+  () => RANGE_OPTIONS.find((item) => item.key === stateRange.value) ?? RANGE_OPTIONS[2],
+)
 
-  const history = rollingStateSamples(sliceByDays(points, 1096), 40, 4)
-  let volPercentile: number | null = null
-  if (current && history.length >= 20) {
-    const below = history.filter((item) => item.volatility <= current.volatility).length
-    volPercentile = (below / history.length) * 100
+const stateAllPoints = computed(() => seriesPoints(stateAsset.value))
+const statePoints = computed(() => sliceByRange(stateAllPoints.value, rangeOption.value.days))
+const stateStats = computed(() => periodStats(statePoints.value))
+
+/** 近三年 20 日滚动年化波动率样本，用于当前波动率的历史分位 */
+const volHistory = computed(() =>
+  rollingVolatility(sliceByRange(stateAllPoints.value, 1096), 20).map((point) => point[1]),
+)
+
+const currentVol = computed(() => {
+  const series = rollingVolatility(stateAllPoints.value, 20)
+  if (series.length) {
+    return series[series.length - 1][1]
   }
-  const sorted = samples.map((item) => item.volatility).sort((a, b) => a - b)
-  const medianVol = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null
-  const drawdown = maxDrawdown(year)
-
-  return {
-    changePct: stats?.changePct ?? null,
-    volatility,
-    volPercentile,
-    samples,
-    current,
-    medianVol,
-    drawdown: drawdown?.value ?? null,
-    rangeLabel: year.length ? `${year[0][0]} ~ ${year[year.length - 1][0]}` : '',
-    count: year.length,
-  }
+  return annualizedVolatility(stateAllPoints.value)
 })
 
-const quadrantLabel = computed(() => {
-  const metrics = stateMetrics.value
-  if (metrics.changePct === null || metrics.volatility === null || metrics.medianVol === null) {
-    return ''
+const volPercentile = computed(() =>
+  currentVol.value === null ? null : historicalPercentile(currentVol.value, volHistory.value),
+)
+
+const volMedian = computed(() => {
+  const list = volHistory.value
+  if (!list.length) {
+    return null
   }
-  const trend = metrics.changePct >= 0 ? '区间上涨' : '区间下跌'
-  const vol = metrics.volatility >= metrics.medianVol ? '波动偏高' : '波动偏低'
-  return `${trend} · ${vol}`
+  const sorted = [...list].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]
 })
 
 const stateHeadline = computed(() => {
-  const metrics = stateMetrics.value
-  if (metrics.changePct === null) {
-    return '暂无数据'
+  const stats = stateStats.value
+  if (!stats || stats.changePct === null) {
+    return '--'
   }
-  return `${metrics.changePct >= 0 ? '+' : ''}${(metrics.changePct * 100).toFixed(1)}%`
+  return formatPercent(stats.changePct, 1)
+})
+
+const stateTrendLabel = computed(() => {
+  const stats = stateStats.value
+  if (!stats || stats.changePct === null) {
+    return '样本不足'
+  }
+  const trend = stats.changePct >= 0 ? '区间上涨' : '区间下跌'
+  if (currentVol.value === null || volMedian.value === null) {
+    return trend
+  }
+  const vol = currentVol.value >= volMedian.value ? '波动偏高' : '波动偏低'
+  return `${trend} · ${vol}`
 })
 
 const stateSentence = computed(() => {
-  const metrics = stateMetrics.value
-  if (metrics.changePct === null || metrics.volatility === null) {
-    return '该资产的近一年历史样本不足，暂无法派生趋势与波动特征。'
+  const stats = stateStats.value
+  if (!stats || stats.changePct === null) {
+    return '该资产在所选区间内的有效历史样本不足，暂无法派生区间涨跌与波动特征。'
   }
-  const volText = `年化波动率 ${(metrics.volatility * 100).toFixed(1)}%`
+  const trend = stats.changePct >= 0 ? '上涨' : '下跌'
+  const volText =
+    currentVol.value === null
+      ? '当前波动率样本不足'
+      : `20 日年化波动率 ${(currentVol.value * 100).toFixed(1)}%`
   const percentileText =
-    metrics.volPercentile === null
-      ? '历史分位样本不足'
-      : `处于近三年 ${metrics.volPercentile.toFixed(0)}% 分位`
-  return `近一年区间涨跌 ${(metrics.changePct * 100).toFixed(1)}%，${volText}，${percentileText}。`
+    volPercentile.value === null ? '' : `，处于近三年 ${volPercentile.value.toFixed(0)}% 分位`
+  return `${rangeOption.value.label}${trend} ${Math.abs(stats.changePct * 100).toFixed(1)}%，${volText}${percentileText}。`
 })
 
-interface QuadrantPoint {
-  x: number
-  y: number
-  sample: StateSample
-}
+/* ---------- 大型历史行情面积图 ---------- */
 
-const QUAD_WIDTH = 720
-const QUAD_HEIGHT = 400
-const QUAD_PAD = { left: 58, right: 24, top: 28, bottom: 44 }
+const CHART_W = 960
+const CHART_H = 280
+const CHART_PAD = { left: 66, right: 22, top: 14, bottom: 32 }
+const chartPlotWidth = CHART_W - CHART_PAD.left - CHART_PAD.right
+const chartPlotHeight = CHART_H - CHART_PAD.top - CHART_PAD.bottom
 
-const quadrant = computed(() => {
-  const samples = stateMetrics.value.samples
-  if (samples.length < 3) {
+const priceChart = computed(() => {
+  const points = statePoints.value
+  if (points.length < 2) {
     return null
   }
-  const changes = samples.map((item) => item.changePct)
-  const vols = samples.map((item) => item.volatility)
-  const xMin = Math.min(...changes, 0)
-  const xMax = Math.max(...changes, 0)
-  const yMin = Math.min(...vols)
-  const yMax = Math.max(...vols)
-  const xSpan = xMax - xMin || 0.01
-  const ySpan = yMax - yMin || 0.005
-  const plotWidth = QUAD_WIDTH - QUAD_PAD.left - QUAD_PAD.right
-  const plotHeight = QUAD_HEIGHT - QUAD_PAD.top - QUAD_PAD.bottom
+  const values = points.map((point) => point[1])
+  const rawMin = Math.min(...values)
+  const rawMax = Math.max(...values)
+  const span = rawMax - rawMin || Math.max(Math.abs(rawMax) * 0.01, 1)
+  const min = rawMin - span * 0.08
+  const max = rawMax + span * 0.08
 
-  const xFor = (value: number) => QUAD_PAD.left + ((value - xMin + xSpan * 0.06) / (xSpan * 1.12)) * plotWidth
-  const yFor = (value: number) => QUAD_PAD.top + (1 - (value - yMin + ySpan * 0.08) / (ySpan * 1.16)) * plotHeight
+  const xFor = (index: number) =>
+    CHART_PAD.left + (index / (points.length - 1)) * chartPlotWidth
+  const yFor = (value: number) =>
+    CHART_PAD.top + (1 - (value - min) / (max - min)) * chartPlotHeight
 
-  const points: QuadrantPoint[] = samples.map((sample) => ({
-    x: xFor(sample.changePct),
-    y: yFor(sample.volatility),
-    sample,
-  }))
-  const path = points
-    .map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`)
+  const line = points
+    .map(
+      (point, index) =>
+        `${index === 0 ? 'M' : 'L'}${xFor(index).toFixed(1)},${yFor(point[1]).toFixed(1)}`,
+    )
     .join(' ')
-  const latest = points[points.length - 1]
-  const medianVol = stateMetrics.value.medianVol ?? 0
+  const area = `${line} L${xFor(points.length - 1).toFixed(1)},${(
+    CHART_PAD.top + chartPlotHeight
+  ).toFixed(1)} L${xFor(0).toFixed(1)},${(CHART_PAD.top + chartPlotHeight).toFixed(1)} Z`
+
+  const rising = points[points.length - 1][1] >= points[0][1]
+
+  const yTicks = Array.from({ length: 4 }, (_, index) => {
+    const value = min + ((max - min) * index) / 3
+    return { value, y: yFor(value), text: formatNumber(value, value >= 1000 ? 0 : 2) }
+  })
+
+  const ratios = [0, 0.25, 0.5, 0.75, 1]
+  const xTicks = ratios.map((ratio) => {
+    const index = Math.round((points.length - 1) * ratio)
+    return { index, x: xFor(index), text: points[index][0] }
+  })
+
   return {
-    path,
-    latest,
-    samples: points,
-    zeroX: xFor(0),
-    medianY: yFor(medianVol),
-    top: QUAD_PAD.top,
-    bottom: QUAD_HEIGHT - QUAD_PAD.bottom,
-    left: QUAD_PAD.left,
-    right: QUAD_WIDTH - QUAD_PAD.right,
-    xTickLabels: [0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-      const value = xMin + (xMax - xMin) * ratio
-      return { x: xFor(value), text: `${(value * 100).toFixed(0)}%` }
-    }),
-    yTickLabels: [0, 0.5, 1].map((ratio) => {
-      const value = yMin + (yMax - yMin) * ratio
-      return { y: yFor(value), text: `${(value * 100).toFixed(0)}%` }
-    }),
+    points,
+    xFor,
+    yFor,
+    line,
+    area,
+    rising,
+    yTicks,
+    xTicks,
+    firstDate: points[0][0],
+    lastDate: points[points.length - 1][0],
+    lastValue: points[points.length - 1][1],
+    startY: yFor(points[0][1]),
+    endY: yFor(points[points.length - 1][1]),
   }
 })
+
+const hoverIndex = ref<number | null>(null)
+
+function handleChartMove(event: MouseEvent): void {
+  const target = event.currentTarget as SVGElement
+  const rect = target.getBoundingClientRect()
+  const points = statePoints.value
+  if (!rect.width || points.length < 2) {
+    return
+  }
+  const ratio = (event.clientX - rect.left) / rect.width
+  const index = Math.round(
+    ((ratio * CHART_W - CHART_PAD.left) / chartPlotWidth) * (points.length - 1),
+  )
+  hoverIndex.value = Math.min(Math.max(index, 0), points.length - 1)
+}
+
+function clearChartHover(): void {
+  hoverIndex.value = null
+}
+
+const hoverPoint = computed(() => {
+  const chart = priceChart.value
+  const index = hoverIndex.value
+  if (!chart || index === null || !chart.points[index]) {
+    return null
+  }
+  const point = chart.points[index]
+  const previous = index > 0 ? chart.points[index - 1][1] : null
+  return {
+    date: point[0],
+    value: point[1],
+    valueText: formatNumber(point[1]),
+    changeText:
+      previous === null || previous === 0
+        ? '--'
+        : formatPercent(point[1] / previous - 1, 2),
+    changeTone:
+      previous === null ? 'flat' : point[1] > previous ? 'up' : point[1] < previous ? 'down' : 'flat',
+    x: chart.xFor(index),
+    y: chart.yFor(point[1]),
+    left: (chart.xFor(index) / CHART_W) * 100,
+    top: (chart.yFor(point[1]) / CHART_H) * 100,
+  }
+})
+
+function setStateAsset(name: string): void {
+  stateAsset.value = name
+  hoverIndex.value = null
+}
+
+function setRange(key: RangeKey): void {
+  stateRange.value = key
+  hoverIndex.value = null
+}
+
+/* ---------- 重点信号 ---------- */
 
 interface SignalCard {
   key: 'risk' | 'correlation' | 'macro'
@@ -397,8 +460,8 @@ const riskSignal = computed<{ name: string; percentile: number } | null>(() => {
       continue
     }
     const recent = points.slice(-21)
-    const currentVol = annualizedVolatility(recent)
-    if (currentVol === null) {
+    const currentVolatility = annualizedVolatility(recent)
+    if (currentVolatility === null) {
       continue
     }
     const history: number[] = []
@@ -412,7 +475,7 @@ const riskSignal = computed<{ name: string; percentile: number } | null>(() => {
     if (history.length < 20) {
       continue
     }
-    const below = history.filter((item) => item <= currentVol).length
+    const below = history.filter((item) => item <= currentVolatility).length
     const percentile = (below / history.length) * 100
     if (!best || percentile > best.percentile) {
       best = { name, percentile }
@@ -543,131 +606,149 @@ function toneClass(value: number): string {
     <div class="overview__top">
       <section class="state-panel">
         <div class="state-panel__head">
-          <div>
-            <p class="eyebrow">Market State</p>
-            <div class="state-panel__switch">
-              <button
-                v-for="option in STATE_OPTIONS"
-                :key="option.name"
-                type="button"
-                class="state-chip"
-                :class="{ 'state-chip--active': stateAsset === option.name }"
-                @click="stateAsset = option.name"
-              >
-                {{ option.label }}
-              </button>
-            </div>
-          </div>
-          <span class="state-panel__quadrant">{{ quadrantLabel }}</span>
+          <p class="eyebrow">Market State</p>
+          <button type="button" class="state-panel__cta" @click="emit('open-asset', stateAsset)">
+            进入市场监控 →
+          </button>
+        </div>
+
+        <div class="state-panel__switch">
+          <button
+            v-for="option in STATE_OPTIONS"
+            :key="option.name"
+            type="button"
+            class="state-chip"
+            :class="{ 'state-chip--active': stateAsset === option.name }"
+            @click="setStateAsset(option.name)"
+          >
+            {{ option.label }}
+          </button>
         </div>
 
         <div class="state-panel__headline">
-          <span class="state-panel__metric" :class="(stateMetrics.changePct ?? 0) >= 0 ? 'is-up' : 'is-down'">
+          <span
+            class="state-panel__metric"
+            :class="(stateStats?.changePct ?? 0) >= 0 ? 'is-up' : 'is-down'"
+          >
             {{ stateHeadline }}
           </span>
-          <span class="state-panel__metric-caption">近一年区间涨跌</span>
+          <span class="state-panel__metric-caption">{{ rangeOption.label }}区间涨跌幅</span>
+          <span class="state-panel__trend">{{ stateTrendLabel }}</span>
         </div>
         <p class="state-panel__sentence">{{ stateSentence }}</p>
 
+        <div class="state-panel__chart-head">
+          <div class="state-panel__ranges" role="group" aria-label="时间区间">
+            <button
+              v-for="option in RANGE_OPTIONS"
+              :key="option.key"
+              type="button"
+              class="range-button"
+              :class="{ 'range-button--active': stateRange === option.key }"
+              @click="setRange(option.key)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+          <span class="data-hint">单位：指数点位 · 颜色 = 区间涨跌</span>
+        </div>
+
         <div class="state-panel__chart">
           <div v-if="loading" class="state-panel__placeholder">行情序列加载中</div>
-          <div v-else-if="!quadrant" class="state-panel__placeholder">
-            该资产历史样本不足，暂无法绘制状态象限
+          <div v-else-if="!priceChart" class="state-panel__placeholder">
+            该资产在所选区间内的历史样本不足，暂无法绘制行情图
           </div>
-          <svg v-else :viewBox="`0 0 ${QUAD_WIDTH} ${QUAD_HEIGHT}`" class="quadrant" role="img" aria-label="趋势与波动象限">
-            <rect x="0" y="0" width="100%" height="100%" class="quadrant__bg" />
-            <rect
-              :x="quadrant.zeroX"
-              :y="quadrant.top"
-              :width="quadrant.right - quadrant.zeroX"
-              :height="quadrant.medianY - quadrant.top"
-              class="quadrant__zone quadrant__zone--up-high"
-            />
-            <rect
-              :x="quadrant.left"
-              :y="quadrant.top"
-              :width="quadrant.zeroX - quadrant.left"
-              :height="quadrant.medianY - quadrant.top"
-              class="quadrant__zone quadrant__zone--down-high"
-            />
-            <rect
-              :x="quadrant.zeroX"
-              :y="quadrant.medianY"
-              :width="quadrant.right - quadrant.zeroX"
-              :height="quadrant.bottom - quadrant.medianY"
-              class="quadrant__zone quadrant__zone--up-low"
-            />
-            <rect
-              :x="quadrant.left"
-              :y="quadrant.medianY"
-              :width="quadrant.zeroX - quadrant.left"
-              :height="quadrant.bottom - quadrant.medianY"
-              class="quadrant__zone quadrant__zone--down-low"
-            />
-
-            <line :x1="quadrant.zeroX" :x2="quadrant.zeroX" :y1="quadrant.top" :y2="quadrant.bottom" class="quadrant__axis" />
-            <line :x1="quadrant.left" :x2="quadrant.right" :y1="quadrant.medianY" :y2="quadrant.medianY" class="quadrant__axis quadrant__axis--dashed" />
-
-            <text :x="quadrant.right - 8" :y="quadrant.top + 18" class="quadrant__zone-label" text-anchor="end">上涨 · 高波动</text>
-            <text :x="quadrant.right - 8" :y="quadrant.bottom - 8" class="quadrant__zone-label" text-anchor="end">上涨 · 低波动</text>
-            <text :x="quadrant.left + 8" :y="quadrant.top + 18" class="quadrant__zone-label">下跌 · 高波动</text>
-            <text :x="quadrant.left + 8" :y="quadrant.bottom - 8" class="quadrant__zone-label">下跌 · 低波动</text>
-
-            <path :d="quadrant.path" class="quadrant__path" />
-            <circle
-              v-for="(point, index) in quadrant.samples ?? []"
-              :key="`p-${index}`"
-              :cx="point.x"
-              :cy="point.y"
-              r="2.4"
-              class="quadrant__dot"
-            />
-            <circle :cx="quadrant.latest.x" :cy="quadrant.latest.y" r="6" class="quadrant__current" />
-            <text
-              :x="quadrant.latest.x"
-              :y="quadrant.latest.y - 12"
-              class="quadrant__current-label"
-              text-anchor="middle"
+          <template v-else>
+            <svg
+              :viewBox="`0 0 ${CHART_W} ${CHART_H}`"
+              class="state-chart"
+              role="img"
+              :aria-label="`${stateAsset} ${rangeOption.label}价格走势`"
+              @mousemove="handleChartMove"
+              @mouseleave="clearChartHover"
             >
-              当前
-            </text>
+              <line
+                v-for="(tick, index) in priceChart.yTicks"
+                :key="`gy-${index}`"
+                :x1="CHART_PAD.left"
+                :x2="CHART_W - CHART_PAD.right"
+                :y1="tick.y"
+                :y2="tick.y"
+                class="state-chart__grid"
+              />
+              <text
+                v-for="(tick, index) in priceChart.yTicks"
+                :key="`ty-${index}`"
+                :x="CHART_PAD.left - 10"
+                :y="tick.y + 4"
+                class="state-chart__tick"
+                text-anchor="end"
+              >
+                {{ tick.text }}
+              </text>
+              <text
+                v-for="(tick, index) in priceChart.xTicks"
+                :key="`tx-${index}`"
+                :x="tick.x"
+                :y="CHART_H - 12"
+                class="state-chart__tick"
+                :text-anchor="index === 0 ? 'start' : index === priceChart.xTicks.length - 1 ? 'end' : 'middle'"
+              >
+                {{ tick.text }}
+              </text>
 
-            <line :x1="quadrant.left" :x2="quadrant.right" :y1="quadrant.bottom" :y2="quadrant.bottom" class="quadrant__base" />
-            <line :x1="quadrant.left" :x2="quadrant.left" :y1="quadrant.top" :y2="quadrant.bottom" class="quadrant__base" />
+              <path
+                :d="priceChart.area"
+                class="state-chart__area"
+                :class="priceChart.rising ? 'state-chart__area--up' : 'state-chart__area--down'"
+              />
+              <path
+                :d="priceChart.line"
+                class="state-chart__line"
+                :class="priceChart.rising ? 'state-chart__line--up' : 'state-chart__line--down'"
+              />
 
-            <text
-              v-for="(tick, index) in quadrant.xTickLabels"
-              :key="`x-${index}`"
-              :x="tick.x"
-              :y="quadrant.bottom + 22"
-              class="quadrant__tick"
-              text-anchor="middle"
+              <line
+                v-if="hoverPoint"
+                :x1="hoverPoint.x"
+                :x2="hoverPoint.x"
+                :y1="CHART_PAD.top"
+                :y2="CHART_H - CHART_PAD.bottom"
+                class="state-chart__crosshair"
+              />
+              <circle
+                v-if="hoverPoint"
+                :cx="hoverPoint.x"
+                :cy="hoverPoint.y"
+                r="4.5"
+                class="state-chart__hover-dot"
+                :class="priceChart.rising ? 'state-chart__hover-dot--up' : 'state-chart__hover-dot--down'"
+              />
+            </svg>
+
+            <div
+              v-if="hoverPoint"
+              class="state-chart__tooltip"
+              :style="{ left: `${hoverPoint.left}%`, top: `${hoverPoint.top}%` }"
             >
-              {{ tick.text }}
-            </text>
-            <text
-              v-for="(tick, index) in quadrant.yTickLabels"
-              :key="`y-${index}`"
-              :x="quadrant.left - 10"
-              :y="tick.y + 4"
-              class="quadrant__tick"
-              text-anchor="end"
-            >
-              {{ tick.text }}
-            </text>
-            <text :x="quadrant.right" :y="QUAD_HEIGHT - 8" class="quadrant__axis-name" text-anchor="end">
-              横轴：滚动 40 日区间涨跌 / 纵轴：年化波动率
-            </text>
-          </svg>
+              <span class="state-chart__tooltip-date">{{ hoverPoint.date }}</span>
+              <span class="state-chart__tooltip-value">{{ hoverPoint.valueText }}</span>
+              <span class="state-chart__tooltip-change" :class="`is-${hoverPoint.changeTone}`">
+                单日 {{ hoverPoint.changeText }}
+              </span>
+            </div>
+          </template>
         </div>
 
         <div class="state-panel__foot">
-          <span class="data-hint">{{ stateMetrics.rangeLabel }} · 样本 {{ stateMetrics.count }} 个交易日</span>
-          <span class="state-panel__model">市场状态模型尚未接入，以上为行情派生特征</span>
+          <span class="data-hint">
+            <template v-if="priceChart && priceChart.points.length">
+              {{ priceChart.firstDate }} ~ {{ priceChart.lastDate }} · {{ priceChart.points.length }} 个交易日
+            </template>
+            <template v-else>{{ stateStats ? `${stateStats.firstDate} ~ ${stateStats.lastDate}` : '--' }}</template>
+            · 基于历史行情特征，非正式市场状态模型
+          </span>
         </div>
-        <button type="button" class="state-panel__cta" @click="emit('open-section', 'monitor')">
-          进入市场监控 →
-        </button>
       </section>
 
       <section class="core-panel">
@@ -676,18 +757,23 @@ function toneClass(value: number): string {
             <p class="eyebrow">Global Core Assets</p>
             <h2 class="section-title">全球核心资产</h2>
           </div>
-          <span class="data-hint">最新交易日变化</span>
         </div>
 
         <div v-if="loading" class="core-panel__loading">核心资产加载中</div>
         <ul v-else class="core-list">
-          <li v-for="row in coreRows" :key="row.name">
+          <li v-for="row in coreRows" :key="row.name" class="core-list__item">
             <button type="button" class="core-row" @click="emit('open-asset', row.name)">
               <span class="core-row__main">
                 <span class="core-row__name">{{ row.name }}</span>
                 <span class="core-row__role">{{ row.role }} · {{ row.date }}</span>
               </span>
-              <svg v-if="row.spark" viewBox="0 0 100 30" preserveAspectRatio="none" class="core-row__spark">
+              <svg
+                v-if="row.spark"
+                viewBox="0 0 100 30"
+                preserveAspectRatio="none"
+                class="core-row__spark"
+                :aria-label="`${row.name} 近 60 个交易日走势`"
+              >
                 <path
                   :d="row.spark"
                   class="core-row__spark-line"
@@ -705,7 +791,7 @@ function toneClass(value: number): string {
         </ul>
 
         <p class="core-panel__note">
-          国债收益率以百分比与基点变化展示，不代表债券投资收益。点击资产进入统一资产详情。
+          微型走势 = 近 60 日方向；右侧 = 最新交易日变化；收益率用 % 与 bp。
         </p>
       </section>
     </div>
@@ -814,7 +900,7 @@ function toneClass(value: number): string {
         </button>
         <button type="button" class="research-link" @click="emit('open-section', 'portfolio')">
           <span class="research-link__title">投资组合</span>
-          <span class="research-link__hint">模型尚未接入，先查看数据范围</span>
+          <span class="research-link__hint">固定权重 · 日度再平衡历史模拟</span>
         </button>
       </div>
     </section>
@@ -825,7 +911,15 @@ function toneClass(value: number): string {
 .overview {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 14px;
+}
+
+.overview .eyebrow {
+  margin: 0;
+}
+
+.overview .section-title {
+  line-height: 1.25;
 }
 
 .overview__hero {
@@ -833,11 +927,11 @@ function toneClass(value: number): string {
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 20px;
+  gap: 12px 20px;
 }
 
 .overview__title {
-  margin: 6px 0 0;
+  margin: 3px 0 0;
   font-size: var(--fs-page-title);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -845,7 +939,7 @@ function toneClass(value: number): string {
 }
 
 .overview__lede {
-  margin: 10px 0 0;
+  margin: 6px 0 0;
   max-width: 640px;
   font-size: var(--fs-body);
   color: var(--text-secondary);
@@ -909,7 +1003,7 @@ function toneClass(value: number): string {
 
 .overview__top {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+  grid-template-columns: minmax(0, 3fr) minmax(310px, 2fr);
   gap: 24px;
   align-items: stretch;
 }
@@ -917,8 +1011,9 @@ function toneClass(value: number): string {
 .state-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 26px 28px;
+  gap: 3px;
+  min-height: 0;
+  padding: 14px 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--bg-panel);
@@ -927,20 +1022,19 @@ function toneClass(value: number): string {
 .state-panel__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px;
 }
 
 .state-panel__switch {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
 }
 
 .state-chip {
-  padding: 6px 12px;
+  padding: 4px 11px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: transparent;
@@ -957,25 +1051,27 @@ function toneClass(value: number): string {
 }
 
 .state-chip--active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  color: var(--select-text);
   font-weight: 600;
 }
 
-.state-panel__quadrant {
-  padding: 6px 12px;
+.state-panel__trend {
+  padding: 4px 11px;
+  border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--bg-panel-2);
   color: var(--text-secondary);
   font-size: var(--fs-aux);
+  white-space: nowrap;
 }
 
 .state-panel__headline {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 12px;
-  margin-top: 4px;
+  gap: 2px 12px;
 }
 
 .state-panel__metric {
@@ -992,143 +1088,204 @@ function toneClass(value: number): string {
 
 .state-panel__sentence {
   margin: 0;
-  font-size: var(--fs-body);
+  font-size: var(--fs-aux);
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
+.state-panel__chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 14px;
+  margin-top: 2px;
+}
+
+.state-panel__ranges {
+  display: inline-flex;
+}
+
+.range-button {
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-2);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--fs-aux);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.range-button + .range-button {
+  margin-left: -1px;
+}
+
+.range-button:first-child {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+
+.range-button:last-child {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+.range-button--active {
+  position: relative;
+  z-index: 1;
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  color: var(--select-text);
+  font-weight: 600;
+}
+
 .state-panel__chart {
-  margin-top: 4px;
-  min-height: 260px;
+  position: relative;
+  flex: 0 0 auto;
+  aspect-ratio: 960 / 250;
+  min-height: 0;
+  margin-top: 2px;
 }
 
 .state-panel__placeholder {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 260px;
+  min-height: 210px;
   border: 1px dashed var(--border);
   border-radius: var(--radius-control);
   color: var(--text-muted);
   font-size: var(--fs-small);
 }
 
-.quadrant {
+.state-chart {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  max-height: none;
 }
 
-.quadrant__bg {
-  fill: transparent;
+.state-chart__grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
 }
 
-.quadrant__zone {
-  opacity: 0.55;
+.state-chart__tick {
+  fill: var(--chart-axis);
+  font-size: 17px;
 }
 
-.quadrant__zone--up-high {
+.state-chart__area--up {
   fill: var(--up-soft);
 }
 
-.quadrant__zone--up-low {
-  fill: var(--gold-soft);
-}
-
-.quadrant__zone--down-low {
+.state-chart__area--down {
   fill: var(--down-soft);
 }
 
-.quadrant__zone--down-high {
-  fill: var(--purple-soft);
+.state-chart__line {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
 
-.quadrant__axis {
+.state-chart__line--up {
+  stroke: var(--up);
+}
+
+.state-chart__line--down {
+  stroke: var(--down);
+}
+
+.state-chart__crosshair {
   stroke: var(--chart-zero);
   stroke-width: 1;
+  stroke-dasharray: 4 4;
 }
 
-.quadrant__axis--dashed {
-  stroke-dasharray: 5 4;
-}
-
-.quadrant__base {
-  stroke: var(--border-strong);
-  stroke-width: 1;
-}
-
-.quadrant__zone-label {
-  fill: var(--text-muted);
-  font-size: 13px;
-}
-
-.quadrant__tick {
-  fill: var(--chart-axis);
-  font-size: 13px;
-}
-
-.quadrant__axis-name {
-  fill: var(--text-muted);
-  font-size: 13px;
-}
-
-.quadrant__path {
-  fill: none;
-  stroke: var(--text-muted);
-  stroke-width: 1.4;
-  stroke-opacity: 0.55;
-}
-
-.quadrant__dot {
-  fill: var(--text-muted);
-  fill-opacity: 0.5;
-}
-
-.quadrant__current {
-  fill: var(--accent);
-  stroke: var(--bg-page);
+.state-chart__hover-dot {
+  stroke: var(--bg-panel);
   stroke-width: 2;
 }
 
-.quadrant__current-label {
-  fill: var(--accent);
-  font-size: 13px;
+.state-chart__hover-dot--up {
+  fill: var(--up);
+}
+
+.state-chart__hover-dot--down {
+  fill: var(--down);
+}
+
+.state-chart__tooltip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 12px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--chart-tooltip-bg);
+  color: var(--chart-tooltip-text);
+  font-size: var(--fs-aux);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-raised);
+}
+
+.state-chart__tooltip-date {
+  color: var(--chart-tooltip-muted);
+}
+
+.state-chart__tooltip-value {
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
+.state-chart__tooltip-change {
+  font-size: 12px;
+}
+
+.state-chart__tooltip-change.is-up {
+  color: var(--up);
+}
+
+.state-chart__tooltip-change.is-down {
+  color: var(--down);
+}
+
+.state-chart__tooltip-change.is-flat {
+  color: var(--chart-tooltip-muted);
+}
+
 .state-panel__foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
+  padding-top: 4px;
   border-top: 1px solid var(--border);
 }
 
-.state-panel__model {
-  font-size: var(--fs-aux);
-  color: var(--gold);
-}
-
 .state-panel__cta {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
   background: transparent;
-  color: var(--accent);
+  color: var(--text-secondary);
   font-family: inherit;
-  font-size: var(--fs-small);
+  font-size: var(--fs-aux);
   cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .state-panel__cta:hover {
-  text-decoration: underline;
+  border-color: var(--select-border);
+  background: var(--select-bg);
+  color: var(--select-text);
 }
 
 .core-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 26px 24px;
+  gap: 6px;
+  padding: 14px 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--bg-panel);
@@ -1139,7 +1296,7 @@ function toneClass(value: number): string {
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
 }
 
 .core-panel__loading {
@@ -1150,11 +1307,17 @@ function toneClass(value: number): string {
 
 .core-list {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  justify-content: space-between;
   gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.core-list__item {
+  display: flex;
 }
 
 .core-row {
@@ -1163,7 +1326,7 @@ function toneClass(value: number): string {
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 12px 10px;
+  padding: 3px 8px;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -1186,6 +1349,7 @@ function toneClass(value: number): string {
 .core-row__name {
   font-size: var(--fs-body);
   font-weight: 600;
+  line-height: 1.3;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1194,6 +1358,7 @@ function toneClass(value: number): string {
 
 .core-row__role {
   font-size: var(--fs-aux);
+  line-height: 1.35;
   color: var(--text-muted);
 }
 
@@ -1220,19 +1385,21 @@ function toneClass(value: number): string {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
+  gap: 0;
   min-width: 92px;
 }
 
 .core-row__value {
   font-size: var(--fs-h2);
   font-weight: 600;
+  line-height: 1.2;
   color: var(--text-primary);
 }
 
 .core-row__change {
   font-size: var(--fs-small);
   font-weight: 600;
+  line-height: 1.3;
 }
 
 .core-row__change.is-neutral {
@@ -1245,17 +1412,17 @@ function toneClass(value: number): string {
 
 .core-panel__note {
   margin: 0;
-  padding-top: 10px;
+  padding-top: 6px;
   border-top: 1px solid var(--border);
   font-size: var(--fs-aux);
-  line-height: 1.6;
+  line-height: 1.45;
   color: var(--text-muted);
 }
 
 .signals {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .signals__head {
@@ -1276,7 +1443,7 @@ function toneClass(value: number): string {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 22px 24px;
+  padding: 20px 22px;
   border: 1px solid var(--border);
   border-top: 3px solid var(--signal-color);
   border-radius: var(--radius-panel);
@@ -1288,6 +1455,11 @@ function toneClass(value: number): string {
 
 .signal-card:hover {
   background: var(--bg-hover);
+}
+
+.signal-card:focus-visible {
+  outline: 2px dashed var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .signal-card--orange {
@@ -1490,7 +1662,7 @@ function toneClass(value: number): string {
 }
 
 .research-link:hover {
-  border-color: var(--accent);
+  border-color: var(--select-border);
   background: var(--bg-hover);
 }
 
@@ -1505,9 +1677,26 @@ function toneClass(value: number): string {
   color: var(--text-muted);
 }
 
+@media (max-width: 1439px) {
+  .state-panel__chart {
+    aspect-ratio: 960 / 190;
+  }
+
+  .signals__head > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+  }
+}
+
 @media (max-width: 1180px) {
   .overview__top {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .state-panel {
+    min-height: 0;
   }
 
   .signals__grid {

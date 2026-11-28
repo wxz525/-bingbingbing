@@ -8,7 +8,11 @@ const props = defineProps<{
   items: MarketCompareSeries[]
 }>()
 
-const CHART_COLORS = ['#409eff', '#e6a23c', '#8b6ce6', '#13c2c2', '#eb2f96']
+const SERIES_COUNT = 5
+
+function seriesIndexClass(index: number): number {
+  return (index % SERIES_COUNT) + 1
+}
 
 const WIDTH = 960
 const HEIGHT = 360
@@ -61,7 +65,7 @@ const paths = computed(() =>
     })
     return {
       name: item.name,
-      color: CHART_COLORS[seriesIndex % CHART_COLORS.length],
+      series: seriesIndexClass(seriesIndex),
       d: parts.join(' '),
       totalReturn: item.total_return,
       latest: item.latest_value,
@@ -99,7 +103,7 @@ const hoveredPoints = computed(() => {
     const value = item.values[index]
     return {
       name: item.name,
-      color: CHART_COLORS[seriesIndex % CHART_COLORS.length],
+      series: seriesIndexClass(seriesIndex),
       value,
       x: xFor(index),
       y: value === null ? null : yFor(value),
@@ -146,7 +150,7 @@ function formatChange(change: number): string {
   <div class="compare" data-testid="market-compare-chart">
     <div class="compare__legend">
       <span v-for="line in paths" :key="line.name" class="legend-item">
-        <i class="legend-line" :style="{ background: line.color }"></i>
+        <i class="legend-line" :class="`series-${line.series}`"></i>
         {{ line.name }}
         <b :class="line.totalReturn >= 0 ? 'is-up' : 'is-down'">
           {{ formatChange(line.totalReturn * 100) }}
@@ -201,7 +205,13 @@ function formatChange(change: number): string {
           {{ label.text }}
         </text>
 
-        <path v-for="line in paths" :key="line.name" :d="line.d" :stroke="line.color" class="compare__line" />
+        <path
+          v-for="line in paths"
+          :key="line.name"
+          :d="line.d"
+          class="compare__line"
+          :class="`series-${line.series}`"
+        />
 
         <g v-if="hoverIndex !== null">
           <line
@@ -218,7 +228,8 @@ function formatChange(change: number): string {
             :cx="point.x"
             :cy="point.y ?? 0"
             r="3.5"
-            :fill="point.color"
+            class="compare__dot"
+            :class="`series-${point.series}`"
           />
         </g>
 
@@ -236,7 +247,7 @@ function formatChange(change: number): string {
       <div v-if="hoverIndex !== null" class="compare__tooltip" :style="tooltipStyle">
         <div class="compare__tooltip-date">{{ hoveredDate }}</div>
         <div v-for="point in hoveredPoints" :key="`t-${point.name}`" class="compare__tooltip-row">
-          <i class="legend-dot" :style="{ background: point.color }"></i>
+          <i class="legend-dot" :class="`series-${point.series}`"></i>
           <span class="compare__tooltip-name">{{ point.name }}</span>
           <b v-if="point.value !== null" :class="point.value >= 100 ? 'is-up' : 'is-down'">
             {{ formatChange(point.value - 100) }}
@@ -259,8 +270,8 @@ function formatChange(change: number): string {
   flex-wrap: wrap;
   gap: 16px;
   margin-bottom: 6px;
-  font-size: 12px;
-  color: #606266;
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 
 .legend-item {
@@ -274,6 +285,7 @@ function formatChange(change: number): string {
   width: 14px;
   height: 3px;
   border-radius: 2px;
+  background: var(--series-color, var(--chart-c1));
 }
 
 .legend-dot {
@@ -281,6 +293,27 @@ function formatChange(change: number): string {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  background: var(--series-color, var(--chart-c1));
+}
+
+.series-1 {
+  --series-color: var(--chart-c1);
+}
+
+.series-2 {
+  --series-color: var(--chart-c2);
+}
+
+.series-3 {
+  --series-color: var(--chart-c3);
+}
+
+.series-4 {
+  --series-color: var(--chart-c4);
+}
+
+.series-5 {
+  --series-color: var(--chart-c5);
 }
 
 .compare__canvas {
@@ -294,37 +327,44 @@ function formatChange(change: number): string {
 }
 
 .compare__grid {
-  stroke: #ebeef5;
+  stroke: var(--chart-grid);
   stroke-width: 1;
 }
 
 .compare__baseline {
-  stroke: #c0c4cc;
+  stroke: var(--chart-zero);
   stroke-width: 1;
   stroke-dasharray: 4 3;
 }
 
 .compare__axis-text {
-  font-size: 10px;
-  fill: #909399;
+  font-size: 12px;
+  fill: var(--chart-axis);
 }
 
 .compare__line {
   fill: none;
-  stroke-width: 1.8;
+  stroke: var(--series-color, var(--chart-c1));
+  stroke-width: 2.2;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
+.compare__dot {
+  fill: var(--series-color, var(--chart-c1));
+  stroke: var(--bg-page);
+  stroke-width: 2;
+}
+
 .compare__crosshair {
-  stroke: #c0c4cc;
+  stroke: var(--chart-zero);
   stroke-width: 1;
   stroke-dasharray: 3 3;
 }
 
 .compare__empty {
   font-size: 13px;
-  fill: #909399;
+  fill: var(--chart-axis);
 }
 
 .compare__tooltip {
@@ -336,8 +376,8 @@ function formatChange(change: number): string {
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.98);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-  font-size: 12px;
-  color: #606266;
+  font-size: 14px;
+  color: var(--text-secondary);
   pointer-events: none;
   transform: translate(-50%, 0);
 }
@@ -345,7 +385,7 @@ function formatChange(change: number): string {
 .compare__tooltip-date {
   margin-bottom: 4px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .compare__tooltip-row {
@@ -365,10 +405,10 @@ function formatChange(change: number): string {
 }
 
 .is-up {
-  color: #f56c6c;
+  color: var(--up);
 }
 
 .is-down {
-  color: #67c23a;
+  color: var(--down);
 }
 </style>

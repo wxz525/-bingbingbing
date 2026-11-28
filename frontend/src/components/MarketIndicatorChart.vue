@@ -491,87 +491,87 @@ const changeText = computed(() => {
 }
 
 .indicator-chart__grid {
-  stroke: #ebeef5;
+  stroke: var(--chart-grid);
   stroke-width: 1;
 }
 
 .indicator-chart__baseline {
-  stroke: #c0c4cc;
+  stroke: var(--chart-zero);
   stroke-width: 1;
   stroke-dasharray: 5 4;
   opacity: 0.9;
 }
 
 .indicator-chart__baseline-text {
-  font-size: 10px;
-  fill: #909399;
+  font-size: 12px;
+  fill: var(--chart-axis);
   letter-spacing: 0.04em;
 }
 
 .indicator-chart__band {
-  fill: #909399;
+  fill: var(--chart-axis);
   fill-opacity: 0.12;
 }
 
 .indicator-chart__mean {
-  stroke: #c0c4cc;
+  stroke: var(--chart-zero);
   stroke-width: 1;
   stroke-dasharray: 4 4;
   opacity: 0.9;
 }
 
 .indicator-chart__axis-text {
-  font-size: 10px;
-  fill: #909399;
+  font-size: 12px;
+  fill: var(--chart-axis);
   font-variant-numeric: tabular-nums;
 }
 
 .indicator-chart__area {
-  fill: #409eff;
+  fill: var(--accent);
   fill-opacity: 0.08;
 }
 
 .indicator-chart__line {
   fill: none;
-  stroke: #409eff;
+  stroke: var(--accent);
   stroke-width: 1.6;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
 .indicator-chart__latest-line {
-  stroke: #e4e7ed;
+  stroke: var(--chart-grid);
   stroke-width: 1;
   stroke-dasharray: 3 3;
 }
 
 .indicator-chart__latest-dot {
-  fill: #409eff;
-  stroke: #ffffff;
+  fill: var(--accent);
+  stroke: var(--bg-page);
   stroke-width: 1.5;
 }
 
 .indicator-chart__latest-text {
-  font-size: 10px;
-  fill: #303133;
+  font-size: 12px;
+  fill: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .indicator-chart__crosshair {
-  stroke: #c0c4cc;
+  stroke: var(--chart-zero);
   stroke-width: 1;
   stroke-dasharray: 3 3;
 }
 
 .indicator-chart__dot {
-  fill: #409eff;
-  stroke: #ffffff;
+  fill: var(--accent);
+  stroke: var(--bg-page);
   stroke-width: 1.5;
 }
 
 .indicator-chart__empty {
   font-size: 13px;
-  fill: #909399;
+  fill: var(--chart-axis);
 }
 
 .indicator-chart__tooltip {
@@ -580,25 +580,25 @@ const changeText = computed(() => {
   z-index: 2;
   min-width: 150px;
   padding: 8px 10px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--bg-panel);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   font-size: 12px;
-  color: #606266;
+  color: var(--text-secondary);
   pointer-events: none;
   transform: translateX(-50%);
 }
 
 .indicator-chart__tooltip-date {
   margin-bottom: 4px;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .indicator-chart__tooltip-value {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -607,7 +607,7 @@ const changeText = computed(() => {
 }
 
 .indicator-chart__tooltip-change span {
-  color: #303133;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 </style>

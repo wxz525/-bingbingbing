@@ -341,8 +341,8 @@ const hoverPoint = computed(() => {
     <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" class="market-chart__svg" role="img">
       <defs>
         <linearGradient id="market-area-gradient" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#409eff" stop-opacity="0.24" />
-          <stop offset="100%" stop-color="#409eff" stop-opacity="0.02" />
+          <stop offset="0%" style="stop-color: var(--accent); stop-opacity: 0.24" />
+          <stop offset="100%" style="stop-color: var(--accent); stop-opacity: 0.02" />
         </linearGradient>
       </defs>
 
@@ -450,8 +450,8 @@ const hoverPoint = computed(() => {
   flex-wrap: wrap;
   gap: 14px;
   padding: 0 4px 6px;
-  font-size: 12px;
-  color: #606266;
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 
 .market-chart__legend-item {
@@ -472,7 +472,7 @@ const hoverPoint = computed(() => {
 }
 
 .market-chart__legend-item.is-off {
-  color: #c0c4cc;
+  color: var(--text-faint);
 }
 
 .market-chart__legend-item.is-off .market-chart__legend-swatch {
@@ -487,51 +487,51 @@ const hoverPoint = computed(() => {
 }
 
 .market-chart__legend-swatch--main {
-  background: #409eff;
+  background: var(--accent);
 }
 
 .market-chart__legend-swatch--ma5 {
-  background: #f59f00;
+  background: var(--chart-ma5);
 }
 
 .market-chart__legend-swatch--ma20 {
-  background: #9c36b5;
+  background: var(--chart-ma20);
 }
 
 .market-chart__legend-swatch--ma60 {
-  background: #2b8a3e;
+  background: var(--chart-ma60);
 }
 
 .market-chart__legend-swatch--boll {
-  background: #a0cfff;
+  background: var(--chart-boll);
 }
 
 .market-chart__overlay {
   fill: none;
-  stroke-width: 1.2;
+  stroke-width: 1.8;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
 .market-chart__overlay--ma5 {
-  stroke: #f59f00;
+  stroke: var(--chart-ma5);
 }
 
 .market-chart__overlay--ma20 {
-  stroke: #9c36b5;
+  stroke: var(--chart-ma20);
 }
 
 .market-chart__overlay--ma60 {
-  stroke: #2b8a3e;
+  stroke: var(--chart-ma60);
 }
 
 .market-chart__overlay--boll {
-  stroke: #a0cfff;
+  stroke: var(--chart-boll);
   stroke-dasharray: 3 3;
 }
 
 .market-chart__overlay--boll-mid {
-  stroke: #909399;
+  stroke: var(--chart-axis);
   stroke-dasharray: 5 3;
 }
 
@@ -541,29 +541,29 @@ const hoverPoint = computed(() => {
 }
 
 .market-chart__extremum {
-  stroke: #ffffff;
+  stroke: var(--bg-page);
   stroke-width: 1.5;
 }
 
 .market-chart__extremum--max {
-  fill: #f56c6c;
+  fill: var(--up);
 }
 
 .market-chart__extremum--min {
-  fill: #67c23a;
+  fill: var(--down);
 }
 
 .market-chart__extremum-label {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .market-chart__extremum-label--max {
-  fill: #f56c6c;
+  fill: var(--up);
 }
 
 .market-chart__extremum-label--min {
-  fill: #67c23a;
+  fill: var(--down);
 }
 
 .market-chart__svg {
@@ -573,32 +573,32 @@ const hoverPoint = computed(() => {
 }
 
 .market-chart__grid {
-  stroke: #ebeef5;
+  stroke: var(--chart-grid);
   stroke-width: 1;
 }
 
 .market-chart__axis-label {
-  fill: #909399;
-  font-size: 12px;
+  fill: var(--chart-axis);
+  font-size: 14px;
 }
 
 .market-chart__line {
   fill: none;
-  stroke: #409eff;
-  stroke-width: 1.6;
+  stroke: var(--accent);
+  stroke-width: 2.4;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
 .market-chart__crosshair {
-  stroke: #c0c4cc;
+  stroke: var(--chart-zero);
   stroke-width: 1;
   stroke-dasharray: 4 4;
 }
 
 .market-chart__dot {
-  fill: #409eff;
-  stroke: #ffffff;
+  fill: var(--accent);
+  stroke: var(--bg-page);
   stroke-width: 2;
 }
 
@@ -610,8 +610,8 @@ const hoverPoint = computed(() => {
   gap: 2px;
   padding: 6px 10px;
   border-radius: 6px;
-  background: rgba(48, 49, 51, 0.92);
-  color: #ffffff;
+  background: var(--chart-tooltip-bg);
+  color: var(--chart-tooltip-text);
   font-size: 12px;
   line-height: 1.4;
   pointer-events: none;
@@ -619,7 +619,7 @@ const hoverPoint = computed(() => {
 }
 
 .market-chart__tooltip-date {
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--chart-tooltip-muted);
 }
 
 .market-chart__tooltip-value {

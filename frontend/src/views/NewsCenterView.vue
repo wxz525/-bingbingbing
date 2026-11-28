@@ -477,6 +477,23 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="news-center" data-testid="news-center-view">
+    <header class="macro-head">
+      <div>
+        <p class="macro-head__eyebrow">Macro &amp; Events</p>
+        <h1 class="macro-head__title">宏观与事件</h1>
+        <p class="macro-head__subtitle">
+          财经资讯、主题情绪与机构观点。结构化宏观指标与经济日历尚未接入。
+        </p>
+      </div>
+      <div class="macro-head__note">
+        <span class="macro-head__note-title">数据说明</span>
+        <span>
+          当前仅展示资讯与情绪数据，未包含 CPI、PMI、政策利率等结构化宏观指标，
+          也没有经济日历、预测值与实际公布值对照。
+        </span>
+      </div>
+    </header>
+
     <el-tabs v-model="activeSection" class="news-center__tabs">
       <el-tab-pane label="新闻资讯" name="news">
         <div class="news-toolbar">
@@ -1015,7 +1032,7 @@ onBeforeUnmount(() => {
 
 .news-toolbar__stats {
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .news-toolbar__filter {
@@ -1038,8 +1055,8 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding: 12px;
   border-radius: 10px;
-  background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-panel);
 }
 
 .news-item {
@@ -1057,21 +1074,21 @@ onBeforeUnmount(() => {
 }
 
 .news-item:hover {
-  background: #f5f7fa;
+  background: var(--bg-hover);
 }
 
 .news-item--active {
-  background: #ecf5ff;
+  background: var(--accent-soft);
 }
 
 .news-item__title {
   font-size: 14px;
   line-height: 1.5;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .news-item--active .news-item__title {
-  color: #409eff;
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -1080,11 +1097,11 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 10px;
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .news-item__stocks {
-  color: #b1b3b8;
+  color: var(--text-faint);
 }
 
 .news-item__tags {
@@ -1105,15 +1122,15 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding: 24px 28px;
   border-radius: 10px;
-  background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-panel);
 }
 
 .news-detail__title {
   margin: 0 0 12px;
   font-size: 20px;
   line-height: 1.4;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .news-detail__meta {
@@ -1122,7 +1139,7 @@ onBeforeUnmount(() => {
   gap: 16px;
   margin-bottom: 12px;
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .news-detail__stocks {
@@ -1142,7 +1159,7 @@ onBeforeUnmount(() => {
 .news-detail__content {
   font-size: 14px;
   line-height: 1.9;
-  color: #303133;
+  color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -1150,7 +1167,7 @@ onBeforeUnmount(() => {
 .news-detail__markdown {
   font-size: 14px;
   line-height: 1.9;
-  color: #303133;
+  color: var(--text-primary);
   word-break: break-word;
 }
 
@@ -1158,7 +1175,7 @@ onBeforeUnmount(() => {
 .news-detail__markdown :deep(h4) {
   margin: 18px 0 8px;
   font-size: 15px;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .news-detail__markdown :deep(p) {
@@ -1178,13 +1195,13 @@ onBeforeUnmount(() => {
 .related-news {
   margin-top: 24px;
   padding-top: 20px;
-  border-top: 1px dashed #dcdfe6;
+  border-top: 1px dashed var(--border);
 }
 
 .related-news__title {
   font-size: 14px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
   margin-bottom: 12px;
 }
 
@@ -1202,19 +1219,19 @@ onBeforeUnmount(() => {
 }
 
 .related-news__item:hover {
-  background-color: #f5f7fa;
+  background-color: var(--bg-hover);
 }
 
 .related-news__meta {
   display: block;
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
   margin-bottom: 3px;
 }
 
 .related-news__title-text {
   font-size: 13px;
-  color: #303133;
+  color: var(--text-primary);
   line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1235,27 +1252,27 @@ onBeforeUnmount(() => {
   gap: 6px;
   text-align: left;
   padding: 12px 14px;
-  background: #fff;
-  border: 1px solid #ebeef5;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .sentiment-card:hover {
-  border-color: #c6e2ff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-panel);
 }
 
 .sentiment-card--active {
-  border-color: #409eff;
-  box-shadow: 0 0 0 1px #409eff inset;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
 }
 
 .sentiment-card__label {
   font-size: 13px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .sentiment-card__stack {
@@ -1263,7 +1280,7 @@ onBeforeUnmount(() => {
   height: 10px;
   border-radius: 5px;
   overflow: hidden;
-  background: #f0f2f5;
+  background: var(--bg-hover);
 }
 
 .sentiment-card__stack-seg {
@@ -1273,23 +1290,23 @@ onBeforeUnmount(() => {
 }
 
 .sentiment-card__stack-seg--bull {
-  background: #f56c6c;
+  background: var(--up);
 }
 
 .sentiment-card__stack-seg--neutral {
-  background: #c8cdd4;
+  background: var(--neutral);
 }
 
 .sentiment-card__stack-seg--bear {
-  background: #67c23a;
+  background: var(--down);
 }
 
 .sentiment-card__legend {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
-  font-size: 11px;
-  color: #606266;
+  font-size: 13px;
+  color: var(--text-secondary);
   line-height: 1.5;
 }
 
@@ -1308,29 +1325,29 @@ onBeforeUnmount(() => {
 }
 
 .sentiment-card__dot--bull {
-  background: #f56c6c;
+  background: var(--up);
 }
 
 .sentiment-card__dot--neutral {
-  background: #c8cdd4;
+  background: var(--neutral);
 }
 
 .sentiment-card__dot--bear {
-  background: #67c23a;
+  background: var(--down);
 }
 
 .sentiment-card__meta {
   font-size: 12px;
-  color: #606266;
+  color: var(--text-secondary);
 }
 
 .sentiment-card__meta--summary {
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .sentiment-chart-wrap {
-  background: #fff;
-  border: 1px solid #ebeef5;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px;
 }

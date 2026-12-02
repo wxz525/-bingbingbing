@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     market_data_dir: str = ""
     data_dir: str = ""
     news_index_dir: str = ""
+    indicator_db_path_override: str = Field(default="", alias="INDICATOR_DB_PATH")
+    calendar_db_path_override: str = Field(default="", alias="CALENDAR_DB_PATH")
+    twitter_db_path_override: str = Field(default="", alias="TWITTER_DB_PATH")
+    wechat_db_path_override: str = Field(default="", alias="WECHAT_DB_PATH")
+    futures_db_path_override: str = Field(default="", alias="FUTURES_DB_PATH")
     ark_api_key: str = ""
     ark_base_url: str = "https://ark.cn-beijing.volces.com/api/v3"
     ark_model: str = ""
@@ -65,6 +70,38 @@ class Settings(BaseSettings):
         if self.news_index_dir.strip():
             return Path(self.news_index_dir.strip()).expanduser() / "news.db"
         return Path.home() / ".cache" / "fund-archive" / "news.db"
+
+    def _resolve_db_path(self, override: str, index_name: str) -> Path:
+        """解析某个 SQLite 数据源的数据库文件路径。
+
+        - 环境变量给出绝对路径：直接使用。
+        - 环境变量给出相对路径：相对于 data 根目录（data_root_path）解析。
+        - 未设置：使用 data 根目录下的默认位置 `. {name}-index/{name}.db`。
+        """
+        if override.strip():
+            candidate = Path(override.strip()).expanduser()
+            return candidate if candidate.is_absolute() else self.data_root_path / candidate
+        return self.data_root_path / f".{index_name}-index" / f"{index_name}.db"
+
+    @property
+    def indicator_db_path(self) -> Path:
+        return self._resolve_db_path(self.indicator_db_path_override, "indicator")
+
+    @property
+    def calendar_db_path(self) -> Path:
+        return self._resolve_db_path(self.calendar_db_path_override, "calendar")
+
+    @property
+    def twitter_db_path(self) -> Path:
+        return self._resolve_db_path(self.twitter_db_path_override, "twitter")
+
+    @property
+    def wechat_db_path(self) -> Path:
+        return self._resolve_db_path(self.wechat_db_path_override, "wechat")
+
+    @property
+    def futures_db_path(self) -> Path:
+        return self._resolve_db_path(self.futures_db_path_override, "futures")
 
     @field_validator("default_operator", "etl_system_operator")
     @classmethod

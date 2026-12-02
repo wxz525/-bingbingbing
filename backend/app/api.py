@@ -1,6 +1,14 @@
+from datetime import date
+
 from fastapi import APIRouter, Query, Request
 
+from app.errors import ApiError
 from app.schemas import (
+    CalendarEventsResponse,
+    FuturesTurnoverDetailResponse,
+    FuturesTurnoverListResponse,
+    IndicatorListResponse,
+    IndicatorSeriesResponse,
     MarketAssetListResponse,
     MarketCompareResponse,
     MarketIndicatorListResponse,
@@ -14,11 +22,23 @@ from app.schemas import (
     SentimentSeriesResponse,
     SummaryDetailResponse,
     SummaryListResponse,
+    TwitterPostsResponse,
+    WechatArticlesResponse,
 )
 
 market_router = APIRouter(prefix="/api/v1/market", tags=["market"])
 
 news_router = APIRouter(prefix="/api/v1", tags=["news"])
+
+futures_router = APIRouter(prefix="/api/v1/futures", tags=["futures"])
+
+indicator_router = APIRouter(prefix="/api/v1/economic-indicators", tags=["economic-indicators"])
+
+calendar_router = APIRouter(prefix="/api/v1/economic-calendar", tags=["economic-calendar"])
+
+twitter_router = APIRouter(prefix="/api/v1/twitter", tags=["twitter"])
+
+wechat_router = APIRouter(prefix="/api/v1/wechat", tags=["wechat"])
 
 
 def _market_service(request: Request):
@@ -27,6 +47,26 @@ def _market_service(request: Request):
 
 def _news_service(request: Request):
     return request.app.state.news_service
+
+
+def _futures_service(request: Request):
+    return request.app.state.futures_service
+
+
+def _indicator_service(request: Request):
+    return request.app.state.indicator_service
+
+
+def _calendar_service(request: Request):
+    return request.app.state.calendar_service
+
+
+def _twitter_service(request: Request):
+    return request.app.state.twitter_service
+
+
+def _wechat_service(request: Request):
+    return request.app.state.wechat_service
 
 
 @market_router.get("/assets", response_model=MarketAssetListResponse)
@@ -132,3 +172,85 @@ def sentiment_series(
     bucket: str = Query(default="week", pattern="^(day|week)$"),
 ) -> SentimentSeriesResponse:
     return _news_service(request).sentiment_series(topic, start, end, bucket)
+
+
+@futures_router.get("/turnover", response_model=FuturesTurnoverListResponse)
+def list_futures_turnover(
+    request: Request,
+    start: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    limit: int | None = Query(default=None, ge=1, le=10000),
+    offset: int = Query(default=0, ge=0),
+) -> FuturesTurnoverListResponse:
+    return _futures_service(request).list_turnover(start, end, limit, offset)
+
+
+@futures_router.get("/turnover/{trade_date}", response_model=FuturesTurnoverDetailResponse)
+def get_futures_turnover(request: Request, trade_date: date) -> FuturesTurnoverDetailResponse:
+    return _futures_service(request).get_turnover(trade_date.isoformat())
+
+
+@indicator_router.get("", response_model=IndicatorListResponse)
+def list_indicators(
+    request: Request,
+    limit: int | None = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+) -> IndicatorListResponse:
+    return _indicator_service(request).list_indicators(limit, offset)
+
+
+@indicator_router.get("/{indicator_id}/series", response_model=IndicatorSeriesResponse)
+def get_indicator_series(
+    request: Request,
+    indicator_id: int,
+    start: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    limit: int | None = Query(default=None, ge=1, le=100000),
+    offset: int = Query(default=0, ge=0),
+) -> IndicatorSeriesResponse:
+    return _indicator_service(request).get_series(indicator_id, start, end, limit, offset)
+
+
+@calendar_router.get("/events", response_model=CalendarEventsResponse)
+def list_calendar_events(
+    request: Request,
+    start: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    home_country: int | None = Query(default=None),
+    indicator: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+) -> CalendarEventsResponse:
+    if start and end and start > end:
+        raise ApiError(400, "INVALID_DATE_RANGE", "开始日期不能晚于结束日期")
+    return _calendar_service(request).query_events(start, end, home_country, indicator, limit, offset)
+
+
+@twitter_router.get("/posts", response_model=TwitterPostsResponse)
+def list_twitter_posts(
+    request: Request,
+    start: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    keyword: str | None = Query(default=None, max_length=100),
+    tweet_type: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+) -> TwitterPostsResponse:
+    if start and end and start > end:
+        raise ApiError(400, "INVALID_DATE_RANGE", "开始日期不能晚于结束日期")
+    return _twitter_service(request).query_posts(start, end, keyword, tweet_type, limit, offset)
+
+
+@wechat_router.get("/articles", response_model=WechatArticlesResponse)
+def list_wechat_articles(
+    request: Request,
+    start: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    related_party: str | None = Query(default=None),
+    title: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=100, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+) -> WechatArticlesResponse:
+    if start and end and start > end:
+        raise ApiError(400, "INVALID_DATE_RANGE", "开始日期不能晚于结束日期")
+    return _wechat_service(request).query_articles(start, end, related_party, title, limit, offset)

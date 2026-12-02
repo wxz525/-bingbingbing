@@ -40,6 +40,16 @@ class SummaryNotFound(ApiError):
         super().__init__(404, "SUMMARY_NOT_FOUND", "资金流摘要不存在")
 
 
+class FuturesTurnoverNotFound(ApiError):
+    def __init__(self) -> None:
+        super().__init__(404, "FUTURES_TURNOVER_NOT_FOUND", "商品期货日成交额记录不存在")
+
+
+class IndicatorNotFound(ApiError):
+    def __init__(self) -> None:
+        super().__init__(404, "INDICATOR_NOT_FOUND", "宏观指标不存在")
+
+
 def error_content(code: str, message: str, field_errors: dict[str, str] | None = None) -> dict[str, Any]:
     return {
         "code": code,

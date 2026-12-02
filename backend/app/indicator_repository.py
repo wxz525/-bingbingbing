@@ -201,6 +201,16 @@ class IndicatorRepository:
     # ------------------------------------------------------------------ #
     # 查询
     # ------------------------------------------------------------------ #
+    def count(self) -> int:
+        """返回当前指标观测记录总数（indicator 表行数）。"""
+        with self._connect() as connection:
+            exists = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='indicator'"
+            ).fetchone()
+            if not exists:
+                return 0
+            return connection.execute("SELECT COUNT(*) FROM indicator").fetchone()[0]
+
     def list_indicators(self) -> list[dict]:
         with self._connect() as connection:
             rows = connection.execute(

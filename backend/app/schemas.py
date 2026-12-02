@@ -208,3 +208,106 @@ class FuturesTurnoverDetailResponse(BaseModel):
     trade_date: date
     turnover: float
     unit: str
+
+
+class IndicatorMeta(BaseModel):
+    indicator_id: int
+    sheet_code: str
+    seq_name: str
+    display_name: str
+    indicator_name: str | None = None
+    unit: str | None = None
+    country: str | None = None
+    frequency: str | None = None
+    source_name: str | None = None
+    semantic_status: str
+    start_date: str | None = None
+    end_date: str | None = None
+    row_count: int | None = None
+
+
+class IndicatorListResponse(BaseModel):
+    items: list[IndicatorMeta]
+    total: int
+    limit: int | None = None
+    offset: int = 0
+
+
+class IndicatorSeriesPoint(BaseModel):
+    trade_date: date
+    value: float
+
+
+class IndicatorSeriesResponse(BaseModel):
+    indicator_id: int
+    items: list[IndicatorSeriesPoint]
+    total: int
+    limit: int | None = None
+    offset: int = 0
+
+
+class CalendarEventItem(BaseModel):
+    event_id: str
+    occur_date: str
+    occur_time: str
+    occur_datetime: str
+    indicator_name: str
+    home_country: int
+    indicator_former: float | None = None
+    indicator_forecast: float | None = None
+    indicator_fact: float | None = None
+    former_raw: str | None = None
+    forecast_raw: str | None = None
+    fact_raw: str | None = None
+
+
+class CalendarEventsResponse(BaseModel):
+    items: list[CalendarEventItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class TwitterPost(BaseModel):
+    tweet_id: str
+    twitter_user_id: str | None = None
+    user_name: str | None = None
+    author_display_name: str | None = None
+    url: str | None = None
+    text: str
+    tweet_type: str | None = None
+    lang: str | None = None
+    source: str | None = None
+    is_reply: int | None = None
+    is_retweet: int | None = None
+    is_quote: int | None = None
+    quoted_tweet_id: str | None = None
+    created_at_twitter: str | None = None
+    like_count: int | None = None
+    reply_count: int | None = None
+    retweet_count: int | None = None
+    quote_count: int | None = None
+    view_count: int | None = None
+    bookmark_count: int | None = None
+
+
+class TwitterPostsResponse(BaseModel):
+    items: list[TwitterPost]
+    total: int
+    limit: int
+    offset: int
+
+
+class WechatArticle(BaseModel):
+    url: str
+    publish_date: str
+    title: str
+    related_party: str
+    created_at: str | None = None
+
+
+class WechatArticlesResponse(BaseModel):
+    items: list[WechatArticle]
+    total: int
+    limit: int
+    offset: int

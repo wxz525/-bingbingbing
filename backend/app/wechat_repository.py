@@ -254,16 +254,14 @@ class WechatRepository:
             ).fetchone()
         return dict(row) if row else None
 
-    def query_articles(
-        self,
-        start: str | None = None,
-        end: str | None = None,
-        related_party: str | None = None,
-        title: str | None = None,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> list[dict]:
-        sql = "SELECT * FROM wechat_articles"
+    @staticmethod
+    def _build_filters(
+        start: str | None,
+        end: str | None,
+        related_party: str | None,
+        title: str | None,
+    ) -> tuple[list[str], list[Any]]:
+        """构造文章过滤条件，返回 (conditions, params)，供查询与计数复用。"""
         conditions: list[str] = []
         params: list[Any] = []
         if start:
@@ -278,13 +276,42 @@ class WechatRepository:
         if title:
             conditions.append("title LIKE ?")
             params.append(f"%{title}%")
+        return conditions, params
+
+    def query_articles(
+        self,
+        start: str | None = None,
+        end: str | None = None,
+        related_party: str | None = None,
+        title: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict]:
+        """按日期 / 相关方 / 标题分页查询文章，按发布日期倒序。"""
+        conditions, params = self._build_filters(start, end, related_party, title)
+        sql = "SELECT * FROM wechat_articles"
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)
         sql += " ORDER BY publish_date DESC LIMIT ? OFFSET ?"
-        params.extend([limit, offset])
+        params = params + [limit, offset]
         with self._connect() as connection:
             rows = connection.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
+
+    def count_articles(
+        self,
+        start: str | None = None,
+        end: str | None = None,
+        related_party: str | None = None,
+        title: str | None = None,
+    ) -> int:
+        """返回符合过滤条件的文章总数（供分页 total 使用）。"""
+        conditions, params = self._build_filters(start, end, related_party, title)
+        sql = "SELECT COUNT(*) FROM wechat_articles"
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        with self._connect() as connection:
+            return connection.execute(sql, params).fetchone()[0]
 
     def check_integrity(self) -> dict[str, int]:
         with self._connect() as connection:

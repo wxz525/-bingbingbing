@@ -451,6 +451,66 @@ class TwitterRepository:
             "null_created_at_twitter": null_created_at,
         }
 
+    @staticmethod
+    def _build_filters(
+        start: str | None,
+        end: str | None,
+        keyword: str | None,
+        tweet_type: str | None,
+    ) -> tuple[list[str], list[Any]]:
+        """构造推文过滤条件，返回 (conditions, params)，供查询与计数复用。"""
+        conditions: list[str] = []
+        params: list[Any] = []
+        if start:
+            conditions.append("created_at_twitter >= ?")
+            params.append(start)
+        if end:
+            # end 为 YYYY-MM-DD，扩展到当日 23:59:59，包含当天全部记录
+            conditions.append("created_at_twitter <= ?")
+            params.append(f"{end} 23:59:59")
+        if keyword:
+            conditions.append("text LIKE ?")
+            params.append(f"%{keyword}%")
+        if tweet_type:
+            conditions.append("tweet_type = ?")
+            params.append(tweet_type)
+        return conditions, params
+
+    def query_posts(
+        self,
+        start: str | None = None,
+        end: str | None = None,
+        keyword: str | None = None,
+        tweet_type: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict]:
+        """按时间 / 关键词 / 类型分页查询推文，按发布时间升序。"""
+        conditions, params = self._build_filters(start, end, keyword, tweet_type)
+        sql = "SELECT * FROM twitter_posts"
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        sql += " ORDER BY created_at_twitter, tweet_id LIMIT ? OFFSET ?"
+        params = params + [limit, offset]
+        with self._connect() as connection:
+            rows = connection.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def count_posts(
+        self,
+        start: str | None = None,
+        end: str | None = None,
+        keyword: str | None = None,
+        tweet_type: str | None = None,
+    ) -> int:
+        """返回符合过滤条件的推文总数（供分页 total 使用）。"""
+        conditions, params = self._build_filters(start, end, keyword, tweet_type)
+        sql = "SELECT COUNT(*) FROM twitter_posts"
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        with self._connect() as connection:
+            return connection.execute(sql, params).fetchone()[0]
+
     def get_by_tweet_id(self, tweet_id: str) -> dict | None:
         with self._connect() as connection:
             row = connection.execute(

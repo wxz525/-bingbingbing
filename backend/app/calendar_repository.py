@@ -219,6 +219,30 @@ class CalendarRepository:
         with self._connect() as connection:
             return connection.execute("SELECT COUNT(*) FROM event_calendar").fetchone()[0]
 
+    @staticmethod
+    def _build_filters(
+        start: str | None,
+        end: str | None,
+        home_country: int | None,
+        indicator: str | None,
+    ) -> tuple[list[str], list[Any]]:
+        """构造事件过滤条件，返回 (conditions, params)，供查询与计数复用。"""
+        conditions: list[str] = []
+        params: list[Any] = []
+        if start:
+            conditions.append("occur_date >= ?")
+            params.append(start)
+        if end:
+            conditions.append("occur_date <= ?")
+            params.append(end)
+        if home_country is not None:
+            conditions.append("home_country = ?")
+            params.append(home_country)
+        if indicator:
+            conditions.append("indicator_name = ?")
+            params.append(indicator)
+        return conditions, params
+
     def query_events(
         self,
         start: str | None = None,
@@ -234,28 +258,30 @@ class CalendarRepository:
         业务字段（含 former_raw、forecast_raw、fact_raw 原始值文本）。
         home_country 为原始数字国家代码，不做名称映射。
         """
+        conditions, params = self._build_filters(start, end, home_country, indicator)
         sql = "SELECT * FROM event_calendar"
-        conditions: list[str] = []
-        params: list[Any] = []
-        if start:
-            conditions.append("occur_date >= ?")
-            params.append(start)
-        if end:
-            conditions.append("occur_date <= ?")
-            params.append(end)
-        if home_country is not None:
-            conditions.append("home_country = ?")
-            params.append(home_country)
-        if indicator:
-            conditions.append("indicator_name = ?")
-            params.append(indicator)
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)
         sql += " ORDER BY occur_date, occur_time LIMIT ? OFFSET ?"
-        params.extend([limit, offset])
+        params = params + [limit, offset]
         with self._connect() as connection:
             rows = connection.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
+
+    def count_events(
+        self,
+        start: str | None = None,
+        end: str | None = None,
+        home_country: int | None = None,
+        indicator: str | None = None,
+    ) -> int:
+        """返回符合过滤条件的事件总数（供分页 total 使用）。"""
+        conditions, params = self._build_filters(start, end, home_country, indicator)
+        sql = "SELECT COUNT(*) FROM event_calendar"
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        with self._connect() as connection:
+            return connection.execute(sql, params).fetchone()[0]
 
     def check_integrity(self) -> dict[str, int]:
         with self._connect() as connection:

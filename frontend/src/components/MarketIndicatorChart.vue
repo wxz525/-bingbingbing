@@ -503,7 +503,7 @@ const changeText = computed(() => {
 }
 
 .indicator-chart__baseline-text {
-  font-size: 12px;
+  font-size: 13px;
   fill: var(--chart-axis);
   letter-spacing: 0.04em;
 }
@@ -521,7 +521,7 @@ const changeText = computed(() => {
 }
 
 .indicator-chart__axis-text {
-  font-size: 12px;
+  font-size: 13px;
   fill: var(--chart-axis);
   font-variant-numeric: tabular-nums;
 }
@@ -552,7 +552,7 @@ const changeText = computed(() => {
 }
 
 .indicator-chart__latest-text {
-  font-size: 12px;
+  font-size: 13px;
   fill: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -584,7 +584,7 @@ const changeText = computed(() => {
   border-radius: 6px;
   background: var(--bg-panel);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary);
   pointer-events: none;
   transform: translateX(-50%);

@@ -193,9 +193,14 @@ function formatNumber(value: number): string {
 
 /* ---------- 历史情境时间轴 ---------- */
 
-const CHART_W = 1000
+const CHART_W = 1040
 const CHART_H = 360
-const PAD = { left: 66, right: 24, top: 20, bottom: 40 }
+/**
+ * left padding 需给 5~6 位数指数点位（例如 25,000）留足空间：
+ * 7 字符 × 8px ≈ 56px 的 label 宽 + 10px 的 plot 区到 label 间距。
+ * 用 96px 留出缓冲，避免最左端被 viewBox 裁切。
+ */
+const PAD = { left: 96, right: 24, top: 20, bottom: 40 }
 const plotWidth = CHART_W - PAD.left - PAD.right
 const plotHeight = CHART_H - PAD.top - PAD.bottom
 
@@ -303,11 +308,9 @@ function resetHover(): void {
   <div class="scenario-research">
     <header class="scenario-research__head">
       <div>
-        <p class="eyebrow">Scenario Research</p>
-        <h2 class="scenario-research__title">基于历史行情的规则型情境分析</h2>
+        <h2 class="scenario-research__title">历史情境分析</h2>
         <p class="scenario-research__subtitle">
-          以滚动 40 日收益方向与滚动 40 日年化波动率划分四种情境，用于描述历史表现；
-          不是正式市场状态识别模型，也不预测未来走势。
+          按滚动 40 日涨跌与波动率划分四类情境，仅描述历史表现，不预测未来。
         </p>
       </div>
       <span class="scenario-research__badge">规则型 · 非模型预测</span>
@@ -835,7 +838,7 @@ function resetHover(): void {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary);
 }
 
@@ -930,7 +933,7 @@ function resetHover(): void {
 }
 
 .timeline-chart__tooltip-meta {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--chart-tooltip-muted);
 }
 
@@ -940,7 +943,7 @@ function resetHover(): void {
   gap: 12px;
   padding: 0 8px 8px;
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 

@@ -542,11 +542,7 @@ onBeforeUnmount(() => {
   <div class="news-center" data-testid="news-center-view">
     <header class="macro-head">
       <div>
-        <p class="macro-head__eyebrow">Macro &amp; Events</p>
         <h1 class="macro-head__title">宏观与事件</h1>
-        <p class="macro-head__subtitle">
-          财经资讯、主题情绪与机构观点。结构化宏观指标与经济日历尚未接入。
-        </p>
       </div>
       <div class="macro-head__note">
         <span class="macro-head__note-title">数据说明</span>
@@ -1008,7 +1004,6 @@ onBeforeUnmount(() => {
                 基于已有新闻标签统计。情绪标签只描述资讯文本倾向，不代表未来市场涨跌预测。
               </p>
             </div>
-            <span class="data-hint">新闻情绪强度图暂时下线 · 接口与组件保留</span>
           </div>
 
           <div class="sentiment-topics" v-loading="sentimentOverviewLoading">
@@ -1223,7 +1218,7 @@ onBeforeUnmount(() => {
 }
 
 .news-toolbar__stats {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1289,7 +1284,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1331,7 +1326,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 16px;
   margin-bottom: 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1417,7 +1412,7 @@ onBeforeUnmount(() => {
 
 .related-news__meta {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
   margin-bottom: 3px;
 }
@@ -1535,7 +1530,7 @@ onBeforeUnmount(() => {
 }
 
 .sentiment-card__meta {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary);
 }
 
@@ -1564,7 +1559,7 @@ onBeforeUnmount(() => {
 }
 
 .sentiment-card__ratio {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--text-muted);
 }
@@ -1576,7 +1571,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--select-text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -1693,7 +1688,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1704,7 +1699,7 @@ onBeforeUnmount(() => {
 }
 
 .event-item__action {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--select-text);
   white-space: nowrap;

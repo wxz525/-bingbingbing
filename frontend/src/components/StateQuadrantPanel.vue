@@ -96,8 +96,7 @@ const rangeText = computed(() => {
   <section class="quadrant-panel">
     <div class="quadrant-panel__head">
       <div>
-        <p class="eyebrow">State Quadrant</p>
-        <h3 class="quadrant-panel__title">历史状态象限 · 研究视图</h3>
+        <h3 class="quadrant-panel__title">历史状态象限</h3>
         <p class="quadrant-panel__hint">
           横轴为滚动 40 日区间涨跌，纵轴为 40 日年化波动率；仅描述历史行情分布，不代表市场状态模型预测。
         </p>
@@ -312,7 +311,7 @@ const rangeText = computed(() => {
 
 .quadrant__axis-name {
   fill: var(--text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .quadrant__path {

@@ -164,6 +164,16 @@ function levelOfRatio(ratio: number): RiskLevel {
   return 'watch'
 }
 
+/**
+ * 严重度序：数值越小越严重。
+ * 排序语义统一来源，避免 list.sort 临时翻转带来的歧义。
+ */
+const LEVEL_SEVERITY: Record<RiskLevel, number> = {
+  high: 0,
+  elevated: 1,
+  watch: 2,
+}
+
 const LEVEL_LABEL: Record<RiskLevel, string> = {
   watch: '值得关注',
   elevated: '中高风险',
@@ -227,7 +237,20 @@ const events = computed<RiskEvent[]>(() => {
       flush(runStart, series.length - 1)
     }
   }
-  return list.sort((left, right) => (left.endDate < right.endDate ? 1 : -1))
+  return list.sort((left, right) => {
+    // 第一键：严重度级别（越严重越靠前）
+    const levelOrder = LEVEL_SEVERITY[left.level] - LEVEL_SEVERITY[right.level]
+    if (levelOrder !== 0) {
+      return levelOrder
+    }
+    // 第二键：同级内，峰值突破阈值的倍数越大越靠前
+    const ratioDiff = right.peakValue / right.threshold - left.peakValue / left.threshold
+    if (Math.abs(ratioDiff) > 1e-9) {
+      return ratioDiff
+    }
+    // 第三键：同级同峰值倍数时，近的在前面
+    return left.endDate < right.endDate ? 1 : -1
+  })
 })
 
 function isExpanded(id: string): boolean {
@@ -408,11 +431,8 @@ const drawdownText = computed(() => {
   <div class="risk">
     <header class="risk__head">
       <div>
-        <p class="eyebrow">Risk Monitoring</p>
         <h2 class="section-title">风险监测</h2>
-        <p class="section-subtitle">
-          基于历史行情的滚动波动率与回撤分析，用于识别异常时段；非实时预警系统。
-        </p>
+        <p class="section-subtitle">滚动波动率与回撤分析，非实时预警。</p>
       </div>
       <div class="risk__legend">
         <span class="risk-chip risk-chip--watch">值得关注</span>
@@ -660,11 +680,8 @@ const drawdownText = computed(() => {
 
     <section class="compare">
       <div class="compare__head">
-        <div>
-          <p class="eyebrow">Risk Comparison</p>
-          <h3 class="section-title">核心资产风险对比</h3>
-        </div>
-        <span class="data-hint">当前滚动波动率的历史分位 · 点击切换上方图表</span>
+        <h3 class="section-title">核心资产风险对比</h3>
+        <span class="data-hint">历史分位 · 点击切换</span>
       </div>
 
       <ul class="risk-bars">
@@ -934,7 +951,7 @@ const drawdownText = computed(() => {
 
 .vol-chart__threshold-label {
   fill: var(--orange);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .vol-chart__line {
@@ -1050,7 +1067,7 @@ const drawdownText = computed(() => {
 
 .alert-panel__subtitle {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1134,7 +1151,7 @@ const drawdownText = computed(() => {
 .alert-chip {
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1160,7 +1177,7 @@ const drawdownText = computed(() => {
 }
 
 .alert-item__meta {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1171,7 +1188,7 @@ const drawdownText = computed(() => {
   background: transparent;
   color: var(--select-text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -1189,7 +1206,7 @@ const drawdownText = computed(() => {
   background: var(--bg-panel-2);
   border-radius: 0 var(--radius-control) var(--radius-control) 0;
   list-style: none;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary);
 }
 
@@ -1377,7 +1394,7 @@ const drawdownText = computed(() => {
 }
 
 .dialog-item__meta {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 

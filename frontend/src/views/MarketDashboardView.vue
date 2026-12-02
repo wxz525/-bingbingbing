@@ -8,6 +8,7 @@ import {
   getMarketSeries,
   listMarketAssets,
 } from '@/api/market'
+import InfoTip from '@/components/InfoTip.vue'
 import MarketCompareChart from '@/components/MarketCompareChart.vue'
 import MarketLineChart from '@/components/MarketLineChart.vue'
 import MarketRankingChart from '@/components/MarketRankingChart.vue'
@@ -281,6 +282,7 @@ interface MetricCard {
   label: string
   value: string
   hint: string
+  tip?: string
   tone?: 'up' | 'down'
 }
 
@@ -300,7 +302,8 @@ const extraCards = computed<MetricCard[]>(() => {
     cards.push({
       label: '年化波动',
       value: volatilityBp === null ? '—' : `${volatilityBp.toFixed(1)}bp`,
-      hint: '日变动标准差 × √252',
+      hint: '',
+      tip: '日变动标准差 × √252。',
     })
   } else {
     const annualReturn = annualizedReturn(values)
@@ -316,13 +319,15 @@ const extraCards = computed<MetricCard[]>(() => {
         annualReturn === null
           ? '—'
           : `${annualReturn >= 0 ? '+' : ''}${(annualReturn * 100).toFixed(2)}%`,
-      hint: '按 252 个交易日年化',
+      hint: '',
+      tip: '按 252 个交易日年化：把区间累计收益换算为年化收益率。',
       tone: annualReturn === null ? undefined : annualReturn >= 0 ? 'up' : 'down',
     })
     cards.push({
       label: '年化波动率',
       value: volatility === null ? '—' : `${(volatility * 100).toFixed(2)}%`,
-      hint: '日收益标准差 × √252',
+      hint: '',
+      tip: '日收益标准差 × √252。',
     })
     cards.push({
       label: '最大回撤',
@@ -725,14 +730,17 @@ onMounted(() => {
           <span class="market-stat__hint">共 {{ selectedAsset?.row_count }} 条</span>
         </div>
         <div v-for="card in extraCards" :key="card.label" class="market-stat">
-          <span class="market-stat__label">{{ card.label }}</span>
+          <span class="market-stat__label">
+            {{ card.label }}
+            <InfoTip v-if="card.tip" :text="card.tip" />
+          </span>
           <span
             class="market-stat__value"
             :class="card.tone ? (card.tone === 'up' ? 'is-up' : 'is-down') : ''"
           >
             {{ card.value }}
           </span>
-          <span class="market-stat__hint">{{ card.hint }}</span>
+          <span v-if="card.hint" class="market-stat__hint">{{ card.hint }}</span>
         </div>
       </div>
 
@@ -967,7 +975,7 @@ onMounted(() => {
 }
 
 .related-card__name {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary);
 }
 
@@ -979,7 +987,7 @@ onMounted(() => {
 }
 
 .related-card__change {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -994,7 +1002,7 @@ onMounted(() => {
   grid-column: 1 / -1;
   margin: 0;
   padding: 12px 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1025,7 +1033,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 6px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -1119,7 +1127,7 @@ onMounted(() => {
 
 .market-view__hint {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1135,7 +1143,7 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1155,7 +1163,7 @@ onMounted(() => {
 }
 
 .market-stat__label {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 

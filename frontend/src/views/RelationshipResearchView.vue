@@ -67,11 +67,7 @@ watch(
   <div class="research">
     <header class="research__head">
       <div>
-        <p class="eyebrow">Asset Relationships</p>
         <h1 class="research__title">关联研究</h1>
-        <p class="research__subtitle">
-          用统一的历史样本口径比较资产之间的相对强弱、相关性与利差结构。
-        </p>
       </div>
       <div v-if="activeTab === 'ratios'" class="research__range" role="group" aria-label="时间区间">
         <button

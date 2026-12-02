@@ -276,18 +276,68 @@ const rollingXLabels = computed(() => {
   })
 })
 
-function cellColor(value: number | null): string {
-  if (value === null) {
-    return 'transparent'
+type Rgb = [number, number, number]
+
+/** 面板底色，用于把半透明相关系数色与底色合成实际背景 */
+const PANEL_BG: Record<'light' | 'dark', Rgb> = {
+  light: [247, 247, 247],
+  dark: [17, 17, 17],
+}
+
+function mixColor(base: Rgb, color: Rgb, alpha: number): Rgb {
+  return [
+    base[0] * (1 - alpha) + color[0] * alpha,
+    base[1] * (1 - alpha) + color[1] * alpha,
+    base[2] * (1 - alpha) + color[2] * alpha,
+  ]
+}
+
+function relativeLuminance(color: Rgb): number {
+  const channel = (value: number) => {
+    const ratio = value / 255
+    return ratio <= 0.03928 ? ratio / 12.92 : ((ratio + 0.055) / 1.055) ** 2.4
   }
+  return 0.2126 * channel(color[0]) + 0.7152 * channel(color[1]) + 0.0722 * channel(color[2])
+}
+
+function contrastRatio(left: number, right: number): number {
+  const lighter = Math.max(left, right)
+  const darker = Math.min(left, right)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+/** 根据实际背景亮度选择黑/白数字，深浅主题共用同一套对比度判断 */
+function readableTextColor(background: Rgb): string {
+  const luminance = relativeLuminance(background)
+  return contrastRatio(luminance, 0) >= contrastRatio(luminance, 1) ? '#000000' : '#ffffff'
+}
+
+function cellStyle(value: number | null): { background: string; color?: string } {
+  if (value === null) {
+    return { background: 'transparent' }
+  }
+  const base = isDark.value ? PANEL_BG.dark : PANEL_BG.light
   const alpha = 0.1 + Math.abs(value) * 0.72
   if (Math.abs(value) < 0.08) {
-    return isDark.value ? 'rgba(140,140,140,0.16)' : 'rgba(120,120,120,0.12)'
+    const gray: Rgb = isDark.value ? [140, 140, 140] : [120, 120, 120]
+    const grayAlpha = isDark.value ? 0.16 : 0.12
+    return {
+      background: `rgba(${gray.join(',')},${grayAlpha})`,
+      color: readableTextColor(mixColor(base, gray, grayAlpha)),
+    }
   }
-  if (value > 0) {
-    return isDark.value ? `rgba(170,133,255,${alpha})` : `rgba(134,85,232,${alpha})`
+  const tone: Rgb =
+    value > 0
+      ? isDark.value
+        ? [170, 133, 255]
+        : [134, 85, 232]
+      : isDark.value
+        ? [0, 229, 195]
+        : [0, 143, 149]
+  return {
+    background: `rgba(${tone.join(',')},${alpha})`,
+    color: readableTextColor(mixColor(base, tone, alpha)),
   }
-  return isDark.value ? `rgba(0,229,195,${alpha})` : `rgba(0,143,149,${alpha})`
 }
 
 function cellText(value: number | null): string {
@@ -395,13 +445,16 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
                 class="matrix__cell"
                 :class="{
                   'matrix__cell--diagonal': rowIndex === colIndex,
-                  'matrix__cell--strong': rowIndex !== colIndex && value !== null && Math.abs(value) >= 0.62,
                   'matrix__cell--active':
                     activePair &&
                     ((activePair.a === names[rowIndex] && activePair.b === names[colIndex]) ||
                       (activePair.b === names[rowIndex] && activePair.a === names[colIndex])),
                 }"
-                :style="{ background: rowIndex === colIndex ? 'var(--bg-panel-2)' : cellColor(value) }"
+                :style="
+                  rowIndex === colIndex
+                    ? { background: 'var(--bg-panel-2)' }
+                    : cellStyle(value)
+                "
                 @click="selectCell(names[rowIndex], names[colIndex])"
               >
                 {{ cellText(value) }}
@@ -696,6 +749,14 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 .matrix__head--active {
   background: var(--select-bg);
   border-radius: 4px;
+  box-shadow: inset 0 -2px 0 var(--select-border);
+}
+
+.matrix__row-label--active {
+  padding-left: 6px;
+  border-radius: 4px;
+  background: var(--select-bg);
+  box-shadow: inset 2px 0 0 var(--select-border);
 }
 
 .matrix-panel__focus {
@@ -730,7 +791,7 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 }
 
 .matrix-panel__focus-hint {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -738,6 +799,7 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
   min-height: 46px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -759,22 +821,14 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
   font-weight: 400;
 }
 
-.matrix__cell--strong {
-  color: var(--on-strong);
-}
-
+/* 选中态：单层 3px 边框，浅色纯黑 / 深色纯白，不加双层描边、阴影或发光 */
 .matrix__cell--active {
-  position: relative;
-  z-index: 2;
-  border-color: var(--select-border);
-  box-shadow:
-    inset 0 0 0 2px var(--bg-panel),
-    inset 0 0 0 4px var(--select-border);
+  border: 3px solid var(--matrix-select-border);
   font-weight: 800;
 }
 
 .matrix__cell--active:hover {
-  border-color: var(--select-border);
+  border-color: var(--matrix-select-border);
 }
 
 .corr-legend {
@@ -811,7 +865,7 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 .corr-legend__ticks {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }

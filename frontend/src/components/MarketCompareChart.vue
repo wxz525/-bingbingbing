@@ -338,7 +338,7 @@ function formatChange(change: number): string {
 }
 
 .compare__axis-text {
-  font-size: 12px;
+  font-size: 13px;
   fill: var(--chart-axis);
 }
 

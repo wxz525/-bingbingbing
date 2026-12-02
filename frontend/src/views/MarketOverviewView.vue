@@ -241,14 +241,6 @@ const coreRows = computed<CoreAssetRow[]>(() =>
   }),
 )
 
-const latestDataDate = computed(() => {
-  const dates = Object.values(seriesMap.value)
-    .map((series) => series.end_date)
-    .filter(Boolean)
-    .sort()
-  return dates.length ? dates[dates.length - 1] : ''
-})
-
 /* ---------- 市场状态：所选区间行情与派生特征 ---------- */
 
 const rangeOption = computed(
@@ -584,17 +576,7 @@ function toneClass(value: number): string {
   <div class="overview">
     <header class="overview__hero">
       <div>
-        <p class="eyebrow">SYNAPSE 市场联觉 · Market Overview</p>
         <h1 class="overview__title">市场总览</h1>
-        <p class="overview__lede">
-          先理解市场所处位置，再深入研究资产之间的联系。
-          <span v-if="latestDataDate">数据截止 {{ latestDataDate }}。</span>
-        </p>
-      </div>
-      <div class="overview__status">
-        <span class="overview__status-label">数据范围</span>
-        <span class="overview__status-value">{{ assets.length }} 项资产 · 日频</span>
-        <span class="overview__status-note">来源：本地行情库，非实时行情</span>
       </div>
     </header>
 
@@ -606,7 +588,6 @@ function toneClass(value: number): string {
     <div class="overview__top">
       <section class="state-panel">
         <div class="state-panel__head">
-          <p class="eyebrow">Market State</p>
           <button type="button" class="state-panel__cta" @click="emit('open-asset', stateAsset)">
             进入市场监控 →
           </button>
@@ -753,10 +734,7 @@ function toneClass(value: number): string {
 
       <section class="core-panel">
         <div class="core-panel__head">
-          <div>
-            <p class="eyebrow">Global Core Assets</p>
-            <h2 class="section-title">全球核心资产</h2>
-          </div>
+          <h2 class="section-title">全球核心资产</h2>
         </div>
 
         <div v-if="loading" class="core-panel__loading">核心资产加载中</div>
@@ -789,20 +767,12 @@ function toneClass(value: number): string {
             </button>
           </li>
         </ul>
-
-        <p class="core-panel__note">
-          微型走势 = 近 60 日方向；右侧 = 最新交易日变化；收益率用 % 与 bp。
-        </p>
       </section>
     </div>
 
     <section class="signals">
       <div class="signals__head">
-        <div>
-          <p class="eyebrow">Key Signals</p>
-          <h2 class="section-title">重点市场信号</h2>
-        </div>
-        <span class="data-hint">基于现有历史行情的派生结果，非实时预警</span>
+        <h2 class="section-title">重点市场信号</h2>
       </div>
 
       <div class="signals__grid">
@@ -824,11 +794,7 @@ function toneClass(value: number): string {
 
     <section class="more">
       <div class="more__head">
-        <div>
-          <p class="eyebrow">Market Performance</p>
-          <h2 class="section-title">多资产区间表现</h2>
-        </div>
-        <span class="data-hint">近 1 个月 · 价格类资产区间涨跌</span>
+        <h2 class="section-title">多资产区间表现</h2>
       </div>
 
       <div class="more__grid">
@@ -883,11 +849,7 @@ function toneClass(value: number): string {
 
     <section class="research-entry">
       <div class="research-entry__text">
-        <p class="eyebrow">Deep Research</p>
         <h2 class="section-title">深度研究入口</h2>
-        <p class="section-subtitle">
-          费率、比值、利差与多资产对比均基于统一的历史样本口径，可在关联研究中继续探索。
-        </p>
       </div>
       <div class="research-entry__actions">
         <button type="button" class="research-link" @click="emit('open-correlation')">
@@ -1242,7 +1204,7 @@ function toneClass(value: number): string {
 }
 
 .state-chart__tooltip-change {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .state-chart__tooltip-change.is-up {

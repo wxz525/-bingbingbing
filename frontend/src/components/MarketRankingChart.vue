@@ -161,7 +161,7 @@ function shortName(name: string): string {
 }
 
 .ranking__category {
-  font-size: 12px;
+  font-size: 13px;
   fill: var(--text-faint);
   pointer-events: none;
 }

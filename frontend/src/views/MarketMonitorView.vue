@@ -31,7 +31,6 @@ function selectTab(key: MonitorView): void {
   <div class="monitor">
     <header class="monitor__head">
       <div>
-        <p class="eyebrow">Market Monitoring</p>
         <h1 class="monitor__title">市场监控</h1>
       </div>
     </header>

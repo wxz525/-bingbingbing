@@ -612,7 +612,7 @@ const hoverPoint = computed(() => {
   border-radius: 6px;
   background: var(--chart-tooltip-bg);
   color: var(--chart-tooltip-text);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
   pointer-events: none;
   white-space: nowrap;

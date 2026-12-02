@@ -1,5 +1,5 @@
 /**
- * SYNAPSE 双主题设计变量
+ * 万惠 WANHUI 双主题设计变量
  * 纯白 Pure White / 纯黑 Pure Black
  * 仅前端展示层，不涉及任何数据或接口语义。
  */
@@ -19,16 +19,16 @@
 
   /* 文字 */
   --text-primary: #111111;
-  --text-secondary: #555555;
-  --text-muted: #777777;
-  --text-faint: #9a9a9a;
+  --text-secondary: #333333;
+  --text-muted: #666666;
+  --text-faint: #8a8a8a;
 
   /* 金融数据语义色 */
   --up: #ed3155;
   --up-soft: rgba(237, 49, 85, 0.1);
   --down: #008f61;
   --down-soft: rgba(0, 143, 97, 0.1);
-  --neutral: #777777;
+  --neutral: #666666;
   --accent: #1677e8;
   --accent-soft: #e8f1fe;
   --accent-border: #a8c8f5;
@@ -55,7 +55,7 @@
   --chart-ma60: #008f61;
   --chart-boll: #1677e8;
   --chart-grid: #ececec;
-  --chart-axis: #777777;
+  --chart-axis: #666666;
   --chart-zero: #c9c9c9;
   --chart-tooltip-bg: #111111;
   --chart-tooltip-text: #ffffff;
@@ -82,11 +82,14 @@
   --select-teal-text: #006f74;
   --focus-ring: #1677e8;
 
-  /* 情境时间轴背景色带（红涨绿跌，高低波动以透明度区分） */
-  --scenario-up-low: rgba(237, 49, 85, 0.08);
-  --scenario-up-high: rgba(237, 49, 85, 0.22);
-  --scenario-down-low: rgba(0, 143, 97, 0.08);
-  --scenario-down-high: rgba(0, 143, 97, 0.22);
+  /* 相关性矩阵选中边框：浅色模式纯黑，仅用于选中单元格 */
+  --matrix-select-border: #000000;
+
+  /* 情境时间轴背景色带：色相表示涨跌（红涨绿跌），透明度表示波动强弱（高波动更强） */
+  --scenario-up-low: rgba(237, 49, 85, 0.1);
+  --scenario-up-high: rgba(237, 49, 85, 0.32);
+  --scenario-down-low: rgba(0, 143, 97, 0.1);
+  --scenario-down-high: rgba(0, 143, 97, 0.32);
 
   /* 资产识别色：仅用于区分组合成分，不代表涨跌 */
   --asset-1: #8655e8;
@@ -113,15 +116,15 @@
   --border-strong: #454545;
 
   --text-primary: #ffffff;
-  --text-secondary: #b3b3b3;
-  --text-muted: #8c8c8c;
-  --text-faint: #6b6b6b;
+  --text-secondary: #e5e5e5;
+  --text-muted: #b3b3b3;
+  --text-faint: #8c8c8c;
 
   --up: #ff365e;
   --up-soft: rgba(255, 54, 94, 0.16);
   --down: #00e58f;
   --down-soft: rgba(0, 229, 143, 0.14);
-  --neutral: #8c8c8c;
+  --neutral: #b3b3b3;
   --accent: #00d5ff;
   --accent-soft: rgba(0, 213, 255, 0.14);
   --accent-border: rgba(0, 213, 255, 0.42);
@@ -171,10 +174,14 @@
   --select-teal-text: #7dffe8;
   --focus-ring: #00d5ff;
 
-  --scenario-up-low: rgba(255, 54, 94, 0.12);
-  --scenario-up-high: rgba(255, 54, 94, 0.28);
-  --scenario-down-low: rgba(0, 229, 143, 0.10);
-  --scenario-down-high: rgba(0, 229, 143, 0.24);
+  /* 相关性矩阵选中边框：深色模式纯白，与浅色模式保持同一套逻辑 */
+  --matrix-select-border: #ffffff;
+
+  /* 深色主题沿用同一编码：高波动透明度更高、更显眼，低波动更柔和但可辨认 */
+  --scenario-up-low: rgba(255, 54, 94, 0.18);
+  --scenario-up-high: rgba(255, 54, 94, 0.46);
+  --scenario-down-low: rgba(0, 229, 143, 0.16);
+  --scenario-down-high: rgba(0, 229, 143, 0.42);
 
   --asset-1: #aa85ff;
   --asset-2: #ff9254;
@@ -187,19 +194,19 @@
 }
 
 :root {
-  --font-sans: 'Inter', 'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
-    'Source Han Sans SC', Arial, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
+    'Noto Sans SC', Arial, sans-serif;
 
-  --fs-brand: 28px;
-  --fs-page-title: 40px;
-  --fs-hero: 42px;
+  --fs-brand: 26px;
+  --fs-page-title: 34px;
+  --fs-hero: 40px;
   --fs-metric: 40px;
-  --fs-h1: 24px;
-  --fs-h2: 22px;
-  --fs-nav: 18px;
-  --fs-body: 17px;
+  --fs-h1: 22px;
+  --fs-h2: 20px;
+  --fs-nav: 17px;
+  --fs-body: 16px;
   --fs-small: 15px;
-  --fs-chart: 15px;
+  --fs-chart: 14px;
   --fs-aux: 14px;
 
   --space-page-x: 40px;
@@ -246,12 +253,12 @@
 @media (max-width: 1439px) {
   :root {
     --fs-brand: 24px;
-    --fs-page-title: 34px;
+    --fs-page-title: 32px;
     --fs-hero: 36px;
     --fs-metric: 34px;
-    --fs-h1: 22px;
-    --fs-h2: 22px;
-    --fs-nav: 17px;
+    --fs-h1: 21px;
+    --fs-h2: 19px;
+    --fs-nav: 16px;
     --fs-body: 16px;
     --fs-small: 15px;
     --fs-aux: 14px;
@@ -261,9 +268,9 @@
 
 @media (min-width: 1800px) {
   :root {
-    --fs-page-title: 44px;
-    --fs-hero: 46px;
-    --fs-metric: 46px;
+    --fs-page-title: 36px;
+    --fs-hero: 42px;
+    --fs-metric: 42px;
     --space-page-x: 48px;
   }
 }
@@ -277,10 +284,18 @@ body {
 body {
   font-family: var(--font-sans);
   font-size: var(--fs-body);
-  line-height: 1.55;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
   transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+input,
+button,
+select,
+textarea {
+  font-family: inherit;
+  font-variant-numeric: inherit;
 }
 
 ::selection {
@@ -321,13 +336,13 @@ body {
 .section-subtitle {
   margin: 6px 0 0;
   font-size: var(--fs-aux);
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .eyebrow {
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
 }

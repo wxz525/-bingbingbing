@@ -877,7 +877,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: transparent;
   color: var(--syn-text-2);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
@@ -922,7 +922,7 @@ onBeforeUnmount(() => {
 .indicator-nav__caption {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-faint);
 }
 
@@ -975,7 +975,7 @@ onBeforeUnmount(() => {
 
 .indicator-row__name {
   overflow: hidden;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--syn-text);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -994,7 +994,7 @@ onBeforeUnmount(() => {
 }
 
 .indicator-row__value {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--syn-text);
 }
 
@@ -1031,7 +1031,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding-top: 10px;
   border-top: 1px solid var(--border);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--text-muted);
 }
@@ -1093,7 +1093,7 @@ onBeforeUnmount(() => {
 }
 
 .study-head__english {
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.04em;
   color: var(--syn-text-2);
 }
@@ -1101,7 +1101,7 @@ onBeforeUnmount(() => {
 .badge {
   padding: 2px 7px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -1113,7 +1113,7 @@ onBeforeUnmount(() => {
 
 .study-head__formula {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--syn-text-2);
 }
@@ -1151,7 +1151,7 @@ onBeforeUnmount(() => {
   border-radius: 3px;
   background: transparent;
   color: var(--syn-text-2);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -1171,7 +1171,7 @@ onBeforeUnmount(() => {
   padding: 9px 12px;
   border-left: 2px solid var(--syn-accent);
   background: var(--bg-hover);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.65;
   color: var(--syn-text-2);
 }
@@ -1314,7 +1314,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   background: rgba(255, 255, 255, 0.75);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--syn-text-2);
 }
 
@@ -1349,7 +1349,7 @@ onBeforeUnmount(() => {
 }
 
 .position-card__stat {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--syn-text-2);
 }
 
@@ -1391,7 +1391,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.04em;
   color: var(--syn-text-2);
 }
@@ -1438,7 +1438,7 @@ onBeforeUnmount(() => {
 .position-bar__scale {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-faint);
 }
 
@@ -1502,14 +1502,14 @@ onBeforeUnmount(() => {
 
 .insight__item p {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
   color: var(--syn-text-2);
 }
 
 .insight__sub {
   margin-top: 4px !important;
-  font-size: 11px !important;
+  font-size: 12px !important;
   color: var(--text-muted) !important;
 }
 
@@ -1542,7 +1542,7 @@ onBeforeUnmount(() => {
 
 .inline-state__text {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--syn-text-2);
 }
@@ -1553,7 +1553,7 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   background: var(--accent-soft);
   color: var(--syn-highlight);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 

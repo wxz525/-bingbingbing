@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
+import logoDark from '@/assets/WANHUI_beige_dark.svg'
+import logoLight from '@/assets/WANHUI_beige_light.svg'
 import { useTheme } from '@/composables/useTheme'
 import MarketMonitorView from '@/views/MarketMonitorView.vue'
 import MarketOverviewView from '@/views/MarketOverviewView.vue'
@@ -21,6 +23,8 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
 ]
 
 const { isDark, toggleTheme } = useTheme()
+
+const logoUrl = computed(() => (isDark.value ? logoDark : logoLight))
 
 const activeSection = ref<SectionKey>('overview')
 /** 已访问过的栏目保持挂载，切换栏目时不丢失资产、区间与研究参数 */
@@ -67,9 +71,12 @@ function openCorrelation(): void {
   <div class="app-shell">
     <header class="app-bar">
       <div class="app-bar__inner">
-        <button type="button" class="brand" @click="go('overview')">
-          <span class="brand__name">SYNAPSE</span>
-          <span class="brand__cn">市场联觉</span>
+        <button type="button" class="brand" aria-label="万惠 WANHUI 首页" @click="go('overview')">
+          <img class="brand__logo" :src="logoUrl" alt="" width="42" height="38" />
+          <span class="brand__text">
+            <span class="brand__name">万惠</span>
+            <span class="brand__en">WANHUI</span>
+          </span>
         </button>
 
         <nav class="app-nav" aria-label="主导航">
@@ -87,7 +94,7 @@ function openCorrelation(): void {
         </nav>
 
         <div class="app-bar__actions">
-          <span class="app-bar__note">本地行情库 · 延迟数据</span>
+          <span class="app-bar__note">日频历史数据</span>
           <button
             type="button"
             class="theme-toggle"
@@ -185,8 +192,8 @@ function openCorrelation(): void {
 
 .brand {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 12px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -194,16 +201,32 @@ function openCorrelation(): void {
   cursor: pointer;
 }
 
+.brand__logo {
+  width: 42px;
+  height: 38px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+
+.brand__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  line-height: 1.1;
+}
+
 .brand__name {
   font-size: var(--fs-brand);
-  font-weight: 700;
-  letter-spacing: 0.16em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--text-primary);
 }
 
-.brand__cn {
-  font-size: var(--fs-aux);
-  letter-spacing: 0.24em;
+.brand__en {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
   color: var(--text-muted);
 }
 
@@ -225,6 +248,7 @@ function openCorrelation(): void {
   color: var(--text-secondary);
   font-family: inherit;
   font-size: var(--fs-nav);
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition: color 0.15s ease, background-color 0.15s ease;

@@ -720,16 +720,6 @@ function toneClass(value: number): string {
             </div>
           </template>
         </div>
-
-        <div class="state-panel__foot">
-          <span class="data-hint">
-            <template v-if="priceChart && priceChart.points.length">
-              {{ priceChart.firstDate }} ~ {{ priceChart.lastDate }} · {{ priceChart.points.length }} 个交易日
-            </template>
-            <template v-else>{{ stateStats ? `${stateStats.firstDate} ~ ${stateStats.lastDate}` : '--' }}</template>
-            · 基于历史行情特征，非正式市场状态模型
-          </span>
-        </div>
       </section>
 
       <section class="core-panel">
@@ -844,26 +834,6 @@ function toneClass(value: number): string {
             进入宏观与事件 →
           </button>
         </div>
-      </div>
-    </section>
-
-    <section class="research-entry">
-      <div class="research-entry__text">
-        <h2 class="section-title">深度研究入口</h2>
-      </div>
-      <div class="research-entry__actions">
-        <button type="button" class="research-link" @click="emit('open-correlation')">
-          <span class="research-link__title">相关性矩阵</span>
-          <span class="research-link__hint">核心资产日收益率相关性</span>
-        </button>
-        <button type="button" class="research-link" @click="emit('open-section', 'research')">
-          <span class="research-link__title">比值与利差</span>
-          <span class="research-link__hint">商品比值 · 风格比值 · 期限利差</span>
-        </button>
-        <button type="button" class="research-link" @click="emit('open-section', 'portfolio')">
-          <span class="research-link__title">投资组合</span>
-          <span class="research-link__hint">固定权重 · 日度再平衡历史模拟</span>
-        </button>
       </div>
     </section>
   </div>

@@ -1,20 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+import { getCalendarEvents } from '@/api/calendar'
 import { getMarketRanking, getMarketSeries, listMarketAssets } from '@/api/market'
-import { listNews } from '@/api/news'
+import type { CalendarEvent } from '@/types/calendar'
 import type { MarketAsset, MarketRankingItem, MarketSeries } from '@/types/market'
-import type { NewsListItem } from '@/types/news'
 import { isAbortError } from '@/utils/format'
 import {
-  alignReturns,
   annualizedVolatility,
   historicalPercentile,
-  pairwiseCorrelations,
   periodStats,
   rollingVolatility,
   validPoints,
-  type PairCorrelation,
   type Point,
 } from '@/utils/marketOverview'
 
@@ -25,52 +22,60 @@ const emit = defineEmits<{
   (event: 'open-correlation'): void
 }>()
 
-interface CoreAssetConfig {
-  name: string
-  role: string
-}
+/* ------------------------------------------------------------------ *
+ * 常量：分类、核心资产、市场状态资产、时间区间
+ * ------------------------------------------------------------------ */
 
-const CORE_ASSETS: CoreAssetConfig[] = [
-  { name: '沪深300', role: 'A 股核心' },
-  { name: '标普500', role: '美股' },
-  { name: 'COMEX黄金期货', role: '商品' },
-  { name: '美元指数DXY', role: '美元' },
-  { name: '美国10年期国债收益率', role: '利率' },
+// 左侧资产导航的分类顺序（以后端实际 category 值为准）
+const CATEGORY_ORDER = ['中国权益', '全球权益', '大宗商品', '外汇', '全球债券', '另类'] as const
+
+// GLOBAL MARKETS 表格的四个切换标签 → 对应分类集合
+const TABLE_TABS: { key: 'equity' | 'commodities' | 'fx' | 'rates'; label: string; categories: string[] }[] = [
+  { key: 'equity', label: 'Equity', categories: ['中国权益', '全球权益'] },
+  { key: 'commodities', label: 'Commodities', categories: ['大宗商品'] },
+  { key: 'fx', label: 'FX', categories: ['外汇'] },
+  { key: 'rates', label: 'Rates', categories: ['全球债券'] },
 ]
 
+// 市场状态核心图表的研究资产（有充分历史序列）
 const STATE_ASSETS = ['沪深300', '中证500', '创业板指', '恒生指数', '标普500', '纳斯达克100']
 
-const STATE_OPTIONS = [
-  { name: '沪深300', label: '沪深300' },
-  { name: '中证500', label: '中证500' },
-  { name: '创业板指', label: '创业板指' },
-  { name: '恒生指数', label: '恒生指数' },
-  { name: '标普500', label: '标普500' },
-  { name: '纳斯达克100', label: '纳斯达克100' },
-]
+const STATE_OPTIONS = STATE_ASSETS.map((name) => ({ name, label: name }))
 
 type RangeKey = '1m' | '3m' | '1y' | '3y' | 'all'
 
 const RANGE_OPTIONS: { key: RangeKey; label: string; days: number | null }[] = [
-  { key: '1m', label: '近1月', days: 31 },
-  { key: '3m', label: '近3月', days: 92 },
-  { key: '1y', label: '近1年', days: 366 },
-  { key: '3y', label: '近3年', days: 1096 },
+  { key: '1m', label: '1M', days: 31 },
+  { key: '3m', label: '3M', days: 92 },
+  { key: '1y', label: '1Y', days: 366 },
+  { key: '3y', label: '3Y', days: 1096 },
   { key: 'all', label: '全部', days: null },
 ]
+
+/* ------------------------------------------------------------------ *
+ * 状态
+ * ------------------------------------------------------------------ */
 
 const assets = ref<MarketAsset[]>([])
 const seriesMap = ref<Record<string, MarketSeries>>({})
 const ranking = ref<MarketRankingItem[]>([])
-const latestNews = ref<NewsListItem[]>([])
+const macroEvents = ref<CalendarEvent[]>([])
+
 const stateAsset = ref('沪深300')
 const stateRange = ref<RangeKey>('1y')
+const selectedAsset = ref('沪深300')
+const activeTableTab = ref<'equity' | 'commodities' | 'fx' | 'rates'>('equity')
+const navQuery = ref('')
 
 const loading = ref(true)
 const errorMessage = ref('')
-const newsLoading = ref(false)
+const macroLoading = ref(false)
 
 let controller: AbortController | null = null
+
+/* ------------------------------------------------------------------ *
+ * 数据获取
+ * ------------------------------------------------------------------ */
 
 function seriesPoints(name: string): Point[] {
   return validPoints(seriesMap.value[name]?.points)
@@ -99,16 +104,16 @@ async function loadAll(): Promise<void> {
   errorMessage.value = ''
 
   try {
-    const names = [...new Set([...CORE_ASSETS.map((item) => item.name), ...STATE_ASSETS])]
     const assetResponse = await listMarketAssets(signal)
+    const allNames = assetResponse.items.map((item) => item.name)
     const seriesList = await Promise.all(
-      names.map((name) => getMarketSeries(name, signal).catch(() => null)),
+      allNames.map((name) => getMarketSeries(name, signal).catch(() => null)),
     )
 
     const map: Record<string, MarketSeries> = {}
     seriesList.forEach((item, index) => {
       if (item) {
-        map[names[index]] = item
+        map[allNames[index]] = item
       }
     })
     if (!Object.keys(map).length) {
@@ -138,16 +143,26 @@ async function loadSecondary(signal: AbortSignal): Promise<void> {
     }
   }
 
-  newsLoading.value = true
+  void loadMacroEvents(signal)
+}
+
+async function loadMacroEvents(signal: AbortSignal): Promise<void> {
+  macroLoading.value = true
   try {
-    const response = await listNews({ pageSize: 4 }, signal)
-    latestNews.value = response.items
+    const first = await getCalendarEvents({ limit: 1 }, signal)
+    const total = first.total
+    if (total > 0) {
+      const latest = await getCalendarEvents({ limit: 5, offset: Math.max(0, total - 5) }, signal)
+      macroEvents.value = [...latest.items].reverse()
+    } else {
+      macroEvents.value = []
+    }
   } catch (error) {
     if (!isAbortError(error)) {
-      latestNews.value = []
+      macroEvents.value = []
     }
   } finally {
-    newsLoading.value = false
+    macroLoading.value = false
   }
 }
 
@@ -156,6 +171,10 @@ onMounted(loadAll)
 onBeforeUnmount(() => {
   controller?.abort()
 })
+
+/* ------------------------------------------------------------------ *
+ * 格式化
+ * ------------------------------------------------------------------ */
 
 function formatNumber(value: number, digits = 2): string {
   return value.toLocaleString('zh-CN', {
@@ -168,80 +187,144 @@ function formatPercent(value: number, digits = 2): string {
   return `${value >= 0 ? '+' : ''}${(value * 100).toFixed(digits)}%`
 }
 
-interface CoreAssetRow {
+function toneOf(value: number): 'up' | 'down' | 'flat' {
+  return value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
+}
+
+/* ------------------------------------------------------------------ *
+ * 涨跌幅与收益率 bp 指标
+ * ------------------------------------------------------------------ */
+
+const rankingMap = computed<Record<string, number>>(() => {
+  const map: Record<string, number> = {}
+  for (const item of ranking.value) {
+    map[item.name] = item.return_rate
+  }
+  return map
+})
+
+/** 国债收益率资产的变化量（bp），用最近两个有效点位之差 */
+function yieldBp(name: string): number | null {
+  const points = seriesPoints(name)
+  if (points.length < 2) {
+    return null
+  }
+  const delta = points[points.length - 1][1] - points[points.length - 2][1]
+  return delta * 100
+}
+
+interface NavAsset {
   name: string
-  role: string
+  category: string
+  field: string
+  metric: string
+  tone: 'up' | 'down' | 'flat' | 'neutral'
+}
+
+/** 左侧导航分组：按分类，每个资产带一个代表性指标（涨跌幅或收益率 bp） */
+const navGroups = computed<{ category: string; items: NavAsset[] }[]>(() => {
+  const query = navQuery.value.trim().toLowerCase()
+  const filtered = query
+    ? assets.value.filter((asset) => asset.name.toLowerCase().includes(query))
+    : assets.value
+
+  const groups: { category: string; items: NavAsset[] }[] = []
+  for (const category of CATEGORY_ORDER) {
+    const items = filtered
+      .filter((asset) => asset.category === category)
+      .map((asset) => {
+        const isYield = asset.field === 'yield'
+        if (isYield) {
+          const bp = yieldBp(asset.name)
+          return {
+            name: asset.name,
+            category: asset.category,
+            field: asset.field,
+            metric: bp === null ? '--' : `${bp >= 0 ? '+' : ''}${bp.toFixed(1)} bp`,
+            tone: 'neutral' as const,
+          }
+        }
+        const rate = rankingMap.value[asset.name]
+        return {
+          name: asset.name,
+          category: asset.category,
+          field: asset.field,
+          metric: rate === undefined ? '--' : formatPercent(rate, 2),
+          tone: rate === undefined ? 'flat' : toneOf(rate),
+        }
+      })
+    if (items.length) {
+      groups.push({ category, items })
+    }
+  }
+  return groups
+})
+
+function selectAsset(name: string): void {
+  selectedAsset.value = name
+  stateAsset.value = name
+}
+
+/* ------------------------------------------------------------------ *
+ * GLOBAL MARKETS 表格
+ * ------------------------------------------------------------------ */
+
+const tableAssets = computed<MarketAsset[]>(() => {
+  const categories = TABLE_TABS.find((tab) => tab.key === activeTableTab.value)?.categories ?? []
+  return assets.value.filter((asset) => categories.includes(asset.category))
+})
+
+interface TableRow {
+  name: string
+  category: string
   field: string
   latestText: string
   changeText: string
   tone: 'up' | 'down' | 'flat' | 'neutral'
-  arrow: string
-  date: string
-  spark: string
-  sparkTone: 'up' | 'down'
 }
 
-function sparkPath(points: Point[]): string {
-  const list = points.slice(-60)
-  if (list.length < 2) {
-    return ''
-  }
-  const values = list.map((point) => point[1])
-  const min = Math.min(...values)
-  const max = Math.max(...values)
-  const span = max - min || 1
-  return list
-    .map((point, index) => {
-      const x = (index / (list.length - 1)) * 100
-      const y = 28 - ((point[1] - min) / span) * 26
-      return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
-    })
-    .join(' ')
-}
-
-const coreRows = computed<CoreAssetRow[]>(() =>
-  CORE_ASSETS.map((config) => {
-    const series = seriesMap.value[config.name]
-    const points = seriesPoints(config.name)
+const tableRows = computed<TableRow[]>(() =>
+  tableAssets.value.map((asset) => {
+    const points = seriesPoints(asset.name)
     const recent = points.slice(-2)
-    if (!series || recent.length < 2) {
+    if (recent.length < 2) {
       return {
-        name: config.name,
-        role: config.role,
-        field: series?.field ?? 'close',
-        latestText: '暂无数据',
+        name: asset.name,
+        category: asset.category,
+        field: asset.field,
+        latestText: '--',
         changeText: '--',
-        tone: 'flat',
-        arrow: '',
-        date: series?.end_date ?? '',
-        spark: '',
-        sparkTone: 'up',
+        tone: 'flat' as const,
       }
     }
-    const [prevPoint, lastPoint] = recent
-    const isYield = series.field === 'yield'
-    const delta = lastPoint[1] - prevPoint[1]
-    const ratio = prevPoint[1] === 0 ? 0 : lastPoint[1] / prevPoint[1] - 1
-    const direction = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat'
-    const justBefore = points[points.length - 61]
+    const isYield = asset.field === 'yield'
+    const [prev, last] = recent
+    if (isYield) {
+      const delta = last[1] - prev[1]
+      return {
+        name: asset.name,
+        category: asset.category,
+        field: asset.field,
+        latestText: `${formatNumber(last[1])}%`,
+        changeText: `${delta >= 0 ? '+' : ''}${(delta * 100).toFixed(1)} bp`,
+        tone: 'neutral' as const,
+      }
+    }
+    const ratio = prev[1] === 0 ? 0 : last[1] / prev[1] - 1
     return {
-      name: config.name,
-      role: config.role,
-      field: series.field,
-      latestText: isYield ? `${formatNumber(lastPoint[1])}%` : formatNumber(lastPoint[1]),
-      changeText: isYield
-        ? `${delta >= 0 ? '+' : ''}${(delta * 100).toFixed(1)} bp`
-        : formatPercent(ratio, 2),
-      tone: isYield ? 'neutral' : direction,
-      arrow: delta > 0 ? '↑' : delta < 0 ? '↓' : '·',
-      date: lastPoint[0],
-      spark: sparkPath(points.slice(-61)),
-      sparkTone: justBefore && justBefore[1] > lastPoint[1] ? 'down' : 'up',
+      name: asset.name,
+      category: asset.category,
+      field: asset.field,
+      latestText: formatNumber(last[1]),
+      changeText: formatPercent(ratio, 2),
+      tone: toneOf(ratio),
     }
   }),
 )
 
-/* ---------- 市场状态：所选区间行情与派生特征 ---------- */
+/* ------------------------------------------------------------------ *
+ * MARKET STATE 核心图表与派生特征
+ * ------------------------------------------------------------------ */
 
 const rangeOption = computed(
   () => RANGE_OPTIONS.find((item) => item.key === stateRange.value) ?? RANGE_OPTIONS[2],
@@ -251,7 +334,6 @@ const stateAllPoints = computed(() => seriesPoints(stateAsset.value))
 const statePoints = computed(() => sliceByRange(stateAllPoints.value, rangeOption.value.days))
 const stateStats = computed(() => periodStats(statePoints.value))
 
-/** 近三年 20 日滚动年化波动率样本，用于当前波动率的历史分位 */
 const volHistory = computed(() =>
   rollingVolatility(sliceByRange(stateAllPoints.value, 1096), 20).map((point) => point[1]),
 )
@@ -268,15 +350,6 @@ const volPercentile = computed(() =>
   currentVol.value === null ? null : historicalPercentile(currentVol.value, volHistory.value),
 )
 
-const volMedian = computed(() => {
-  const list = volHistory.value
-  if (!list.length) {
-    return null
-  }
-  const sorted = [...list].sort((a, b) => a - b)
-  return sorted[Math.floor(sorted.length / 2)]
-})
-
 const stateHeadline = computed(() => {
   const stats = stateStats.value
   if (!stats || stats.changePct === null) {
@@ -290,34 +363,16 @@ const stateTrendLabel = computed(() => {
   if (!stats || stats.changePct === null) {
     return '样本不足'
   }
-  const trend = stats.changePct >= 0 ? '区间上涨' : '区间下跌'
-  if (currentVol.value === null || volMedian.value === null) {
-    return trend
+  if (Math.abs(stats.changePct) < 0.005) {
+    return '区间震荡'
   }
-  const vol = currentVol.value >= volMedian.value ? '波动偏高' : '波动偏低'
-  return `${trend} · ${vol}`
+  return stats.changePct >= 0 ? '区间上涨' : '区间下跌'
 })
 
-const stateSentence = computed(() => {
-  const stats = stateStats.value
-  if (!stats || stats.changePct === null) {
-    return '该资产在所选区间内的有效历史样本不足，暂无法派生区间涨跌与波动特征。'
-  }
-  const trend = stats.changePct >= 0 ? '上涨' : '下跌'
-  const volText =
-    currentVol.value === null
-      ? '当前波动率样本不足'
-      : `20 日年化波动率 ${(currentVol.value * 100).toFixed(1)}%`
-  const percentileText =
-    volPercentile.value === null ? '' : `，处于近三年 ${volPercentile.value.toFixed(0)}% 分位`
-  return `${rangeOption.value.label}${trend} ${Math.abs(stats.changePct * 100).toFixed(1)}%，${volText}${percentileText}。`
-})
-
-/* ---------- 大型历史行情面积图 ---------- */
-
+/* 大型历史行情面积图（复用现有 SVG 绘制） */
 const CHART_W = 960
 const CHART_H = 280
-const CHART_PAD = { left: 66, right: 22, top: 14, bottom: 32 }
+const CHART_PAD = { left: 62, right: 18, top: 14, bottom: 30 }
 const chartPlotWidth = CHART_W - CHART_PAD.left - CHART_PAD.right
 const chartPlotHeight = CHART_H - CHART_PAD.top - CHART_PAD.bottom
 
@@ -333,20 +388,13 @@ const priceChart = computed(() => {
   const min = rawMin - span * 0.08
   const max = rawMax + span * 0.08
 
-  const xFor = (index: number) =>
-    CHART_PAD.left + (index / (points.length - 1)) * chartPlotWidth
-  const yFor = (value: number) =>
-    CHART_PAD.top + (1 - (value - min) / (max - min)) * chartPlotHeight
+  const xFor = (index: number) => CHART_PAD.left + (index / (points.length - 1)) * chartPlotWidth
+  const yFor = (value: number) => CHART_PAD.top + (1 - (value - min) / (max - min)) * chartPlotHeight
 
   const line = points
-    .map(
-      (point, index) =>
-        `${index === 0 ? 'M' : 'L'}${xFor(index).toFixed(1)},${yFor(point[1]).toFixed(1)}`,
-    )
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${xFor(index).toFixed(1)},${yFor(point[1]).toFixed(1)}`)
     .join(' ')
-  const area = `${line} L${xFor(points.length - 1).toFixed(1)},${(
-    CHART_PAD.top + chartPlotHeight
-  ).toFixed(1)} L${xFor(0).toFixed(1)},${(CHART_PAD.top + chartPlotHeight).toFixed(1)} Z`
+  const area = `${line} L${xFor(points.length - 1).toFixed(1)},${(CHART_PAD.top + chartPlotHeight).toFixed(1)} L${xFor(0).toFixed(1)},${(CHART_PAD.top + chartPlotHeight).toFixed(1)} Z`
 
   const rising = points[points.length - 1][1] >= points[0][1]
 
@@ -361,21 +409,7 @@ const priceChart = computed(() => {
     return { index, x: xFor(index), text: points[index][0] }
   })
 
-  return {
-    points,
-    xFor,
-    yFor,
-    line,
-    area,
-    rising,
-    yTicks,
-    xTicks,
-    firstDate: points[0][0],
-    lastDate: points[points.length - 1][0],
-    lastValue: points[points.length - 1][1],
-    startY: yFor(points[0][1]),
-    endY: yFor(points[points.length - 1][1]),
-  }
+  return { points, line, area, rising, yTicks, xTicks, xFor, yFor, firstDate: points[0][0], lastDate: points[points.length - 1][0] }
 })
 
 const hoverIndex = ref<number | null>(null)
@@ -388,9 +422,7 @@ function handleChartMove(event: MouseEvent): void {
     return
   }
   const ratio = (event.clientX - rect.left) / rect.width
-  const index = Math.round(
-    ((ratio * CHART_W - CHART_PAD.left) / chartPlotWidth) * (points.length - 1),
-  )
+  const index = Math.round(((ratio * CHART_W - CHART_PAD.left) / chartPlotWidth) * (points.length - 1))
   hoverIndex.value = Math.min(Math.max(index, 0), points.length - 1)
 }
 
@@ -408,14 +440,9 @@ const hoverPoint = computed(() => {
   const previous = index > 0 ? chart.points[index - 1][1] : null
   return {
     date: point[0],
-    value: point[1],
     valueText: formatNumber(point[1]),
-    changeText:
-      previous === null || previous === 0
-        ? '--'
-        : formatPercent(point[1] / previous - 1, 2),
-    changeTone:
-      previous === null ? 'flat' : point[1] > previous ? 'up' : point[1] < previous ? 'down' : 'flat',
+    changeText: previous === null || previous === 0 ? '--' : formatPercent(point[1] / previous - 1, 2),
+    changeTone: previous === null ? 'flat' : point[1] > previous ? 'up' : point[1] < previous ? 'down' : 'flat',
     x: chart.xFor(index),
     y: chart.yFor(point[1]),
     left: (chart.xFor(index) / CHART_W) * 100,
@@ -433,20 +460,13 @@ function setRange(key: RangeKey): void {
   hoverIndex.value = null
 }
 
-/* ---------- 重点信号 ---------- */
-
-interface SignalCard {
-  key: 'risk' | 'correlation' | 'macro'
-  title: string
-  headline: string
-  detail: string
-  action: string
-  tone: 'orange' | 'purple' | 'teal'
-}
+/* ------------------------------------------------------------------ *
+ * 右侧：风险信号（波动率历史分位最高资产）
+ * ------------------------------------------------------------------ */
 
 const riskSignal = computed<{ name: string; percentile: number } | null>(() => {
   let best: { name: string; percentile: number } | null = null
-  for (const name of Object.keys(seriesMap.value)) {
+  for (const name of STATE_ASSETS) {
     const points = seriesPoints(name)
     if (points.length < 80) {
       continue
@@ -476,366 +496,230 @@ const riskSignal = computed<{ name: string; percentile: number } | null>(() => {
   return best
 })
 
-const correlationSignal = computed<{ pair: PairCorrelation; sampleCount: number } | null>(() => {
-  const names = STATE_ASSETS.filter((name) => seriesPoints(name).length > 60)
-  if (names.length < 2) {
-    return null
+function macroFactText(event: CalendarEvent): string {
+  if (event.fact_raw) {
+    return event.fact_raw
   }
-  const aligned = alignReturns(
-    names.map((name) => ({ name, points: sliceByDays(seriesPoints(name), 366) })),
-    40,
-  )
-  if (!aligned) {
-    return null
+  if (event.indicator_fact !== null && event.indicator_fact !== undefined) {
+    return String(event.indicator_fact)
   }
-  const pairs = pairwiseCorrelations(aligned)
-  if (!pairs.length) {
-    return null
-  }
-  return { pair: pairs[0], sampleCount: aligned.returns[pairs[0].a]?.length ?? 0 }
-})
-
-const macroSignal = computed(() => (latestNews.value.length ? latestNews.value[0] : null))
-
-const signals = computed<SignalCard[]>(() => {
-  const cards: SignalCard[] = []
-  const risk = riskSignal.value
-  cards.push({
-    key: 'risk',
-    title: '风险监测',
-    headline: risk
-      ? `${risk.name} 波动率处于历史 ${risk.percentile.toFixed(0)}% 分位`
-      : '暂无可用信号',
-    detail: risk
-      ? risk.percentile >= 75
-        ? '近期波动高于近三年多数时段，建议查看滚动波动率与回撤。'
-        : '核心资产波动整体处于历史常态区间，暂无显著异常。'
-      : '历史样本不足，暂无法计算滚动波动率分位。',
-    action: '查看风险监测',
-    tone: 'orange',
-  })
-
-  const corr = correlationSignal.value
-  cards.push({
-    key: 'correlation',
-    title: '资产关联',
-    headline: corr
-      ? `${corr.pair.a} × ${corr.pair.b} ${corr.pair.value.toFixed(2)}`
-      : '暂无可用信号',
-    detail: corr
-      ? `近一年日收益率相关系数，为所选核心资产中${corr.pair.value >= 0 ? '正' : '负'}相关最强的一对（样本 ${corr.sampleCount} 个交易日）。`
-      : '共同交易日样本不足，暂无法计算相关性。',
-    action: '查看关联研究',
-    tone: 'purple',
-  })
-
-  const macro = macroSignal.value
-  cards.push({
-    key: 'macro',
-    title: '宏观事件',
-    headline: macro ? macro.title : '暂无可用信号',
-    detail: macro
-      ? `${macro.date ?? '日期未知'} · ${macro.source ?? '来源未知'}。当前仅有财经资讯，结构化经济日历尚未接入。`
-      : '资讯库暂无内容，经济日历与宏观数据库尚未接入。',
-    action: '查看宏观与事件',
-    tone: 'teal',
-  })
-
-  return cards
-})
-
-function onSignal(card: SignalCard): void {
-  if (card.key === 'risk') {
-    emit('open-risk')
-    return
-  }
-  if (card.key === 'correlation') {
-    emit('open-correlation')
-    return
-  }
-  emit('open-section', 'macro')
-}
-
-const outperformers = computed(() =>
-  [...ranking.value].sort((a, b) => b.return_rate - a.return_rate).slice(0, 5),
-)
-const underperformers = computed(() =>
-  [...ranking.value].sort((a, b) => a.return_rate - b.return_rate).slice(0, 5),
-)
-
-function rankingChange(item: MarketRankingItem): string {
-  return `${item.return_rate >= 0 ? '+' : ''}${(item.return_rate * 100).toFixed(2)}%`
-}
-
-function toneClass(value: number): string {
-  return value > 0 ? 'is-up' : value < 0 ? 'is-down' : 'is-flat'
+  return '—'
 }
 </script>
 
 <template>
   <div class="overview">
-    <header class="overview__hero">
-      <div>
-        <h1 class="overview__title">市场总览</h1>
-      </div>
-    </header>
-
     <div v-if="errorMessage" class="overview__error">
       <p>{{ errorMessage }}</p>
       <button type="button" class="link-button" @click="loadAll">重新加载</button>
     </div>
 
-    <div class="overview__top">
-      <section class="state-panel">
-        <div class="state-panel__head">
-          <button type="button" class="state-panel__cta" @click="emit('open-asset', stateAsset)">
-            进入市场监控 →
-          </button>
+    <div class="overview__shell">
+      <!-- 左侧：MARKETS 资产导航 -->
+      <aside class="markets-nav">
+        <div class="markets-nav__head">
+          <span class="markets-nav__title">MARKETS</span>
         </div>
-
-        <div class="state-panel__switch">
-          <button
-            v-for="option in STATE_OPTIONS"
-            :key="option.name"
-            type="button"
-            class="state-chip"
-            :class="{ 'state-chip--active': stateAsset === option.name }"
-            @click="setStateAsset(option.name)"
-          >
-            {{ option.label }}
-          </button>
+        <div class="markets-nav__search">
+          <input
+            v-model="navQuery"
+            type="search"
+            class="markets-nav__input"
+            placeholder="搜索资产 / Wind 代码"
+            aria-label="搜索资产"
+          />
         </div>
-
-        <div class="state-panel__headline">
-          <span
-            class="state-panel__metric"
-            :class="(stateStats?.changePct ?? 0) >= 0 ? 'is-up' : 'is-down'"
-          >
-            {{ stateHeadline }}
-          </span>
-          <span class="state-panel__metric-caption">{{ rangeOption.label }}区间涨跌幅</span>
-          <span class="state-panel__trend">{{ stateTrendLabel }}</span>
-        </div>
-        <p class="state-panel__sentence">{{ stateSentence }}</p>
-
-        <div class="state-panel__chart-head">
-          <div class="state-panel__ranges" role="group" aria-label="时间区间">
-            <button
-              v-for="option in RANGE_OPTIONS"
-              :key="option.key"
-              type="button"
-              class="range-button"
-              :class="{ 'range-button--active': stateRange === option.key }"
-              @click="setRange(option.key)"
-            >
-              {{ option.label }}
-            </button>
+        <div class="markets-nav__scroll">
+          <div v-for="group in navGroups" :key="group.category" class="markets-group">
+            <div class="markets-group__label">{{ group.category }}</div>
+            <ul class="markets-group__list">
+              <li v-for="item in group.items" :key="item.name">
+                <button
+                  type="button"
+                  class="markets-row"
+                  :class="{ 'markets-row--active': selectedAsset === item.name }"
+                  @click="selectAsset(item.name)"
+                >
+                  <span class="markets-row__name">{{ item.name }}</span>
+                  <span class="markets-row__metric" :class="item.tone === 'neutral' ? '' : `is-${item.tone}`">
+                    {{ item.metric }}
+                  </span>
+                </button>
+              </li>
+            </ul>
           </div>
-          <span class="data-hint">单位：指数点位 · 颜色 = 区间涨跌</span>
+          <div v-if="!navGroups.length" class="markets-nav__empty">无匹配资产</div>
         </div>
+      </aside>
 
-        <div class="state-panel__chart">
-          <div v-if="loading" class="state-panel__placeholder">行情序列加载中</div>
-          <div v-else-if="!priceChart" class="state-panel__placeholder">
-            该资产在所选区间内的历史样本不足，暂无法绘制行情图
-          </div>
-          <template v-else>
-            <svg
-              :viewBox="`0 0 ${CHART_W} ${CHART_H}`"
-              class="state-chart"
-              role="img"
-              :aria-label="`${stateAsset} ${rangeOption.label}价格走势`"
-              @mousemove="handleChartMove"
-              @mouseleave="clearChartHover"
-            >
-              <line
-                v-for="(tick, index) in priceChart.yTicks"
-                :key="`gy-${index}`"
-                :x1="CHART_PAD.left"
-                :x2="CHART_W - CHART_PAD.right"
-                :y1="tick.y"
-                :y2="tick.y"
-                class="state-chart__grid"
-              />
-              <text
-                v-for="(tick, index) in priceChart.yTicks"
-                :key="`ty-${index}`"
-                :x="CHART_PAD.left - 10"
-                :y="tick.y + 4"
-                class="state-chart__tick"
-                text-anchor="end"
-              >
-                {{ tick.text }}
-              </text>
-              <text
-                v-for="(tick, index) in priceChart.xTicks"
-                :key="`tx-${index}`"
-                :x="tick.x"
-                :y="CHART_H - 12"
-                class="state-chart__tick"
-                :text-anchor="index === 0 ? 'start' : index === priceChart.xTicks.length - 1 ? 'end' : 'middle'"
-              >
-                {{ tick.text }}
-              </text>
-
-              <path
-                :d="priceChart.area"
-                class="state-chart__area"
-                :class="priceChart.rising ? 'state-chart__area--up' : 'state-chart__area--down'"
-              />
-              <path
-                :d="priceChart.line"
-                class="state-chart__line"
-                :class="priceChart.rising ? 'state-chart__line--up' : 'state-chart__line--down'"
-              />
-
-              <line
-                v-if="hoverPoint"
-                :x1="hoverPoint.x"
-                :x2="hoverPoint.x"
-                :y1="CHART_PAD.top"
-                :y2="CHART_H - CHART_PAD.bottom"
-                class="state-chart__crosshair"
-              />
-              <circle
-                v-if="hoverPoint"
-                :cx="hoverPoint.x"
-                :cy="hoverPoint.y"
-                r="4.5"
-                class="state-chart__hover-dot"
-                :class="priceChart.rising ? 'state-chart__hover-dot--up' : 'state-chart__hover-dot--down'"
-              />
-            </svg>
-
-            <div
-              v-if="hoverPoint"
-              class="state-chart__tooltip"
-              :style="{ left: `${hoverPoint.left}%`, top: `${hoverPoint.top}%` }"
-            >
-              <span class="state-chart__tooltip-date">{{ hoverPoint.date }}</span>
-              <span class="state-chart__tooltip-value">{{ hoverPoint.valueText }}</span>
-              <span class="state-chart__tooltip-change" :class="`is-${hoverPoint.changeTone}`">
-                单日 {{ hoverPoint.changeText }}
-              </span>
+      <!-- 中间：核心研究区 -->
+      <main class="workspace">
+        <!-- MARKET STATE -->
+        <section class="panel market-state">
+          <div class="panel__head">
+            <div>
+              <span class="eyebrow">MARKET STATE</span>
+              <h1 class="market-state__title">{{ stateAsset }}</h1>
             </div>
-          </template>
-        </div>
-      </section>
-
-      <section class="core-panel">
-        <div class="core-panel__head">
-          <h2 class="section-title">全球核心资产</h2>
-        </div>
-
-        <div v-if="loading" class="core-panel__loading">核心资产加载中</div>
-        <ul v-else class="core-list">
-          <li v-for="row in coreRows" :key="row.name" class="core-list__item">
-            <button type="button" class="core-row" @click="emit('open-asset', row.name)">
-              <span class="core-row__main">
-                <span class="core-row__name">{{ row.name }}</span>
-                <span class="core-row__role">{{ row.role }} · {{ row.date }}</span>
-              </span>
-              <svg
-                v-if="row.spark"
-                viewBox="0 0 100 30"
-                preserveAspectRatio="none"
-                class="core-row__spark"
-                :aria-label="`${row.name} 近 60 个交易日走势`"
-              >
-                <path
-                  :d="row.spark"
-                  class="core-row__spark-line"
-                  :class="row.sparkTone === 'up' ? 'core-row__spark-line--up' : 'core-row__spark-line--down'"
-                />
-              </svg>
-              <span class="core-row__numbers">
-                <span class="core-row__value">{{ row.latestText }}</span>
-                <span class="core-row__change" :class="`is-${row.tone}`">
-                  <span v-if="row.arrow" class="core-row__arrow">{{ row.arrow }}</span>{{ row.changeText }}
-                </span>
-              </span>
+            <button type="button" class="ghost-link" @click="emit('open-asset', stateAsset)">
+              进入市场监控 →
             </button>
-          </li>
-        </ul>
-      </section>
+          </div>
+
+          <div class="market-state__controls">
+            <div class="market-state__assets" role="group" aria-label="研究资产">
+              <button
+                v-for="option in STATE_OPTIONS"
+                :key="option.name"
+                type="button"
+                class="chip"
+                :class="{ 'chip--active': stateAsset === option.name }"
+                @click="setStateAsset(option.name)"
+              >
+                {{ option.label }}
+              </button>
+            </div>
+            <div class="market-state__ranges" role="group" aria-label="时间区间">
+              <button
+                v-for="option in RANGE_OPTIONS"
+                :key="option.key"
+                type="button"
+                class="chip chip--range"
+                :class="{ 'chip--active': stateRange === option.key }"
+                @click="setRange(option.key)"
+              >
+                {{ option.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="market-state__metrics">
+            <div class="market-state__primary">
+              <span class="market-state__metric" :class="(stateStats?.changePct ?? 0) >= 0 ? 'is-up' : 'is-down'">
+                {{ stateHeadline }}
+              </span>
+              <span class="market-state__caption">{{ rangeOption.label }}区间涨跌幅</span>
+            </div>
+            <div class="market-state__aux">
+              <div class="aux-item">
+                <span class="aux-item__label">趋势</span>
+                <span class="aux-item__value">{{ stateTrendLabel }}</span>
+              </div>
+              <div class="aux-item">
+                <span class="aux-item__label">20 日年化波动</span>
+                <span class="aux-item__value">
+                  {{ currentVol === null ? '--' : `${(currentVol * 100).toFixed(1)}%` }}
+                </span>
+              </div>
+              <div class="aux-item">
+                <span class="aux-item__label">波动分位</span>
+                <span class="aux-item__value">
+                  {{ volPercentile === null ? '--' : `${volPercentile.toFixed(0)}%` }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="market-state__chart">
+            <div v-if="loading" class="placeholder">行情序列加载中</div>
+            <div v-else-if="!priceChart" class="placeholder">该资产在所选区间内的历史样本不足</div>
+            <template v-else>
+              <svg :viewBox="`0 0 ${CHART_W} ${CHART_H}`" class="state-chart" role="img" :aria-label="`${stateAsset} ${rangeOption.label}价格走势`" @mousemove="handleChartMove" @mouseleave="clearChartHover">
+                <line v-for="(tick, index) in priceChart.yTicks" :key="`gy-${index}`" :x1="CHART_PAD.left" :x2="CHART_W - CHART_PAD.right" :y1="tick.y" :y2="tick.y" class="state-chart__grid" />
+                <text v-for="(tick, index) in priceChart.yTicks" :key="`ty-${index}`" :x="CHART_PAD.left - 8" :y="tick.y + 4" class="state-chart__tick" text-anchor="end">{{ tick.text }}</text>
+                <text v-for="(tick, index) in priceChart.xTicks" :key="`tx-${index}`" :x="tick.x" :y="CHART_H - 10" class="state-chart__tick" :text-anchor="index === 0 ? 'start' : index === priceChart.xTicks.length - 1 ? 'end' : 'middle'">{{ tick.text }}</text>
+                <path :d="priceChart.area" class="state-chart__area" :class="priceChart.rising ? 'state-chart__area--up' : 'state-chart__area--down'" />
+                <path :d="priceChart.line" class="state-chart__line" :class="priceChart.rising ? 'state-chart__line--up' : 'state-chart__line--down'" />
+                <line v-if="hoverPoint" :x1="hoverPoint.x" :x2="hoverPoint.x" :y1="CHART_PAD.top" :y2="CHART_H - CHART_PAD.bottom" class="state-chart__crosshair" />
+                <circle v-if="hoverPoint" :cx="hoverPoint.x" :cy="hoverPoint.y" r="4.5" class="state-chart__hover-dot" :class="priceChart.rising ? 'state-chart__hover-dot--up' : 'state-chart__hover-dot--down'" />
+              </svg>
+              <div v-if="hoverPoint" class="state-chart__tooltip" :style="{ left: `${hoverPoint.left}%`, top: `${hoverPoint.top}%` }">
+                <span class="state-chart__tooltip-date">{{ hoverPoint.date }}</span>
+                <span class="state-chart__tooltip-value">{{ hoverPoint.valueText }}</span>
+                <span class="state-chart__tooltip-change" :class="`is-${hoverPoint.changeTone}`">单日 {{ hoverPoint.changeText }}</span>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <!-- GLOBAL MARKETS -->
+        <section class="panel global-markets">
+          <div class="panel__head">
+            <div>
+              <span class="eyebrow">GLOBAL MARKETS</span>
+              <h2 class="section-title">全球核心资产</h2>
+            </div>
+            <div class="global-markets__tabs" role="group" aria-label="资产类别">
+              <button v-for="tab in TABLE_TABS" :key="tab.key" type="button" class="chip chip--range" :class="{ 'chip--active': activeTableTab === tab.key }" @click="activeTableTab = tab.key">
+                {{ tab.label }}
+              </button>
+            </div>
+          </div>
+
+          <div v-if="loading" class="placeholder">核心资产加载中</div>
+          <table v-else class="assets-table">
+            <thead>
+              <tr>
+                <th class="assets-table__name">资产</th>
+                <th class="assets-table__num">最新</th>
+                <th class="assets-table__num">变化</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableRows" :key="row.name" class="assets-table__row" @click="emit('open-asset', row.name)">
+                <td class="assets-table__name">{{ row.name }}</td>
+                <td class="assets-table__num">{{ row.latestText }}</td>
+                <td class="assets-table__num" :class="row.tone === 'neutral' ? '' : `is-${row.tone}`">{{ row.changeText }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </main>
+
+      <!-- 右侧：关注信息栏 -->
+      <aside class="watchbar">
+        <!-- WATCHLIST -->
+        <section class="panel watch-module">
+          <div class="watch-module__head">
+            <span class="eyebrow">WATCHLIST</span>
+            <span class="section-title">自选资产</span>
+          </div>
+          <p class="watch-module__empty">暂无自选资产。自选管理功能尚未接入，后续可在资产详情中标记关注。</p>
+        </section>
+
+        <!-- RISK MONITOR -->
+        <section class="panel watch-module">
+          <div class="watch-module__head">
+            <span class="eyebrow">RISK MONITOR</span>
+            <span class="section-title">风险监测</span>
+          </div>
+          <div v-if="riskSignal" class="risk-item">
+            <div class="risk-item__name">{{ riskSignal.name }}</div>
+            <div class="risk-item__value">波动率处于历史 {{ riskSignal.percentile.toFixed(0) }}% 分位</div>
+            <button type="button" class="ghost-link" @click="emit('open-risk')">进入风险中心 →</button>
+          </div>
+          <p v-else class="watch-module__empty">当前暂无符合监测规则的风险事件。</p>
+        </section>
+
+        <!-- MACRO EVENTS -->
+        <section class="panel watch-module">
+          <div class="watch-module__head">
+            <span class="eyebrow">MACRO EVENTS</span>
+            <span class="section-title">宏观事件</span>
+          </div>
+          <div v-if="macroLoading" class="watch-module__empty">宏观事件加载中</div>
+          <ul v-else-if="macroEvents.length" class="macro-list">
+            <li v-for="event in macroEvents" :key="event.event_id" class="macro-list__row">
+              <span class="macro-list__date">{{ event.occur_date }}</span>
+              <span class="macro-list__name">{{ event.indicator_name }}</span>
+              <span class="macro-list__fact">实际值 {{ macroFactText(event) }}</span>
+            </li>
+          </ul>
+          <p v-else class="watch-module__empty">暂无宏观事件数据。</p>
+          <button type="button" class="ghost-link" @click="emit('open-section', 'macro')">进入宏观与事件 →</button>
+        </section>
+      </aside>
     </div>
-
-    <section class="signals">
-      <div class="signals__head">
-        <h2 class="section-title">重点市场信号</h2>
-      </div>
-
-      <div class="signals__grid">
-        <button
-          v-for="card in signals"
-          :key="card.key"
-          type="button"
-          class="signal-card"
-          :class="`signal-card--${card.tone}`"
-          @click="onSignal(card)"
-        >
-          <span class="signal-card__title">{{ card.title }}</span>
-          <span class="signal-card__headline">{{ card.headline }}</span>
-          <span class="signal-card__detail">{{ card.detail }}</span>
-          <span class="signal-card__action">{{ card.action }} →</span>
-        </button>
-      </div>
-    </section>
-
-    <section class="more">
-      <div class="more__head">
-        <h2 class="section-title">多资产区间表现</h2>
-      </div>
-
-      <div class="more__grid">
-        <div class="rank-panel">
-          <h3 class="rank-panel__title">区间领涨</h3>
-          <ul class="rank-list">
-            <li v-for="item in outperformers" :key="item.name" class="rank-list__row">
-              <button type="button" class="rank-list__name" @click="emit('open-asset', item.name)">
-                {{ item.name }}
-              </button>
-              <span class="rank-list__category">{{ item.category }}</span>
-              <span class="rank-list__value" :class="toneClass(item.return_rate)">
-                {{ rankingChange(item) }}
-              </span>
-            </li>
-            <li v-if="!outperformers.length" class="rank-list__empty">暂无排行数据</li>
-          </ul>
-        </div>
-
-        <div class="rank-panel">
-          <h3 class="rank-panel__title">区间领跌</h3>
-          <ul class="rank-list">
-            <li v-for="item in underperformers" :key="item.name" class="rank-list__row">
-              <button type="button" class="rank-list__name" @click="emit('open-asset', item.name)">
-                {{ item.name }}
-              </button>
-              <span class="rank-list__category">{{ item.category }}</span>
-              <span class="rank-list__value" :class="toneClass(item.return_rate)">
-                {{ rankingChange(item) }}
-              </span>
-            </li>
-            <li v-if="!underperformers.length" class="rank-list__empty">暂无排行数据</li>
-          </ul>
-        </div>
-
-        <div class="news-panel">
-          <h3 class="rank-panel__title">最新财经资讯</h3>
-          <div v-if="newsLoading" class="rank-list__empty">资讯加载中</div>
-          <ul v-else class="news-list">
-            <li v-for="item in latestNews" :key="item.id" class="news-list__row">
-              <span class="news-list__date">{{ item.date ?? '--' }}</span>
-              <span class="news-list__title">{{ item.title }}</span>
-            </li>
-            <li v-if="!latestNews.length" class="rank-list__empty">资讯库暂无内容</li>
-          </ul>
-          <button type="button" class="link-button" @click="emit('open-section', 'macro')">
-            进入宏观与事件 →
-          </button>
-        </div>
-      </div>
-    </section>
   </div>
 </template>
 
@@ -844,62 +728,6 @@ function toneClass(value: number): string {
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-.overview .eyebrow {
-  margin: 0;
-}
-
-.overview .section-title {
-  line-height: 1.25;
-}
-
-.overview__hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 20px;
-}
-
-.overview__title {
-  margin: 3px 0 0;
-  font-size: var(--fs-page-title);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-}
-
-.overview__lede {
-  margin: 6px 0 0;
-  max-width: 640px;
-  font-size: var(--fs-body);
-  color: var(--text-secondary);
-}
-
-.overview__status {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 18px;
-  border-left: 1px solid var(--border);
-  text-align: right;
-}
-
-.overview__status-label {
-  font-size: var(--fs-aux);
-  color: var(--text-muted);
-}
-
-.overview__status-value {
-  font-size: var(--fs-h2);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.overview__status-note {
-  font-size: var(--fs-aux);
-  color: var(--text-muted);
 }
 
 .overview__error {
@@ -919,7 +747,8 @@ function toneClass(value: number): string {
   margin: 0;
 }
 
-.link-button {
+.link-button,
+.ghost-link {
   padding: 0;
   border: 0;
   background: transparent;
@@ -929,160 +758,294 @@ function toneClass(value: number): string {
   cursor: pointer;
 }
 
-.link-button:hover {
+.link-button:hover,
+.ghost-link:hover {
   text-decoration: underline;
 }
 
-.overview__top {
+/* 三栏骨架 */
+.overview__shell {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(310px, 2fr);
-  gap: 24px;
-  align-items: stretch;
+  grid-template-columns: 224px minmax(0, 1fr) 284px;
+  gap: 20px;
+  align-items: start;
 }
 
-.state-panel {
+/* ---------- 左侧 MARKETS 导航 ---------- */
+.markets-nav {
+  position: sticky;
+  top: 96px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  min-height: 0;
-  padding: 14px 18px;
+  max-height: calc(100vh - 116px);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--bg-panel);
 }
 
-.state-panel__head {
+.markets-nav__head {
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.markets-nav__title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.markets-nav__search {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.markets-nav__input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-panel-2);
+  color: var(--text-primary);
+  font-size: var(--fs-aux);
+}
+
+.markets-nav__input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.markets-nav__scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 0 12px;
+}
+
+.markets-nav__empty {
+  padding: 16px;
+  color: var(--text-muted);
+  font-size: var(--fs-aux);
+}
+
+.markets-group__label {
+  padding: 10px 16px 5px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+}
+
+.markets-group__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.markets-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 16px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.markets-row:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.markets-row--active {
+  border-left-color: var(--select-border);
+  background: var(--select-bg);
+  color: var(--select-text);
+  font-weight: 600;
+}
+
+.markets-row__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markets-row__metric {
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 中间工作区 ---------- */
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--bg-panel);
+}
+
+.panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 0;
+}
+
+.panel__head .section-title {
+  font-size: var(--fs-h1);
+}
+
+.eyebrow {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.market-state__title {
+  margin: 2px 0 0;
+  font-size: var(--fs-page-title);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.market-state__controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 10px 16px;
+  padding: 14px 20px 0;
 }
 
-.state-panel__switch {
+.market-state__assets {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.state-chip {
-  padding: 4px 11px;
+.market-state__ranges {
+  display: inline-flex;
+}
+
+.chip {
+  padding: 5px 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: var(--fs-small);
+  font-size: var(--fs-aux);
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.state-chip:hover {
+.chip:hover {
   color: var(--text-primary);
   border-color: var(--border-strong);
 }
 
-.state-chip--active {
+.chip--active {
   border-color: var(--select-border);
   background: var(--select-bg);
   color: var(--select-text);
   font-weight: 600;
 }
 
-.state-panel__trend {
-  padding: 4px 11px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-panel-2);
-  color: var(--text-secondary);
-  font-size: var(--fs-aux);
-  white-space: nowrap;
+.chip--range {
+  border-radius: 0;
 }
 
-.state-panel__headline {
+.chip--range:first-child {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+
+.chip--range:last-child {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+.chip--range + .chip--range {
+  margin-left: -1px;
+}
+
+.market-state__metrics {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 12px;
+  gap: 8px 32px;
+  padding: 16px 20px 0;
 }
 
-.state-panel__metric {
+.market-state__primary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.market-state__metric {
   font-size: var(--fs-hero);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.05;
 }
 
-.state-panel__metric-caption {
-  font-size: var(--fs-small);
+.market-state__caption {
+  font-size: var(--fs-aux);
   color: var(--text-muted);
 }
 
-.state-panel__sentence {
-  margin: 0;
-  font-size: var(--fs-aux);
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-
-.state-panel__chart-head {
+.market-state__aux {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 14px;
-  margin-top: 2px;
+  gap: 8px 24px;
 }
 
-.state-panel__ranges {
-  display: inline-flex;
+.aux-item {
+  display: flex;
+  flex-direction: column;
 }
 
-.range-button {
-  padding: 4px 11px;
-  border: 1px solid var(--border);
-  background: var(--bg-panel-2);
-  color: var(--text-secondary);
-  font-family: inherit;
+.aux-item__label {
   font-size: var(--fs-aux);
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+  color: var(--text-muted);
 }
 
-.range-button + .range-button {
-  margin-left: -1px;
-}
-
-.range-button:first-child {
-  border-radius: var(--radius-control) 0 0 var(--radius-control);
-}
-
-.range-button:last-child {
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-}
-
-.range-button--active {
-  position: relative;
-  z-index: 1;
-  border-color: var(--select-border);
-  background: var(--select-bg);
-  color: var(--select-text);
+.aux-item__value {
+  font-size: var(--fs-small);
   font-weight: 600;
+  color: var(--text-primary);
 }
 
-.state-panel__chart {
+.market-state__chart {
   position: relative;
-  flex: 0 0 auto;
-  aspect-ratio: 960 / 250;
-  min-height: 0;
-  margin-top: 2px;
+  padding: 8px 12px 12px;
 }
 
-.state-panel__placeholder {
+.placeholder {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 210px;
+  min-height: 120px;
+  margin: 12px 20px;
   border: 1px dashed var(--border);
   border-radius: var(--radius-control);
   color: var(--text-muted);
@@ -1092,8 +1055,7 @@ function toneClass(value: number): string {
 .state-chart {
   display: block;
   width: 100%;
-  height: 100%;
-  max-height: none;
+  height: auto;
 }
 
 .state-chart__grid {
@@ -1103,7 +1065,7 @@ function toneClass(value: number): string {
 
 .state-chart__tick {
   fill: var(--chart-axis);
-  font-size: 17px;
+  font-size: 16px;
 }
 
 .state-chart__area--up {
@@ -1173,308 +1135,108 @@ function toneClass(value: number): string {
   font-weight: 600;
 }
 
-.state-chart__tooltip-change {
-  font-size: 13px;
+/* ---------- GLOBAL MARKETS 表格 ---------- */
+.global-markets__tabs {
+  display: inline-flex;
 }
 
-.state-chart__tooltip-change.is-up {
-  color: var(--up);
-}
-
-.state-chart__tooltip-change.is-down {
-  color: var(--down);
-}
-
-.state-chart__tooltip-change.is-flat {
-  color: var(--chart-tooltip-muted);
-}
-
-.state-panel__foot {
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
-}
-
-.state-panel__cta {
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: var(--fs-aux);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.state-panel__cta:hover {
-  border-color: var(--select-border);
-  background: var(--select-bg);
-  color: var(--select-text);
-}
-
-.core-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--bg-panel);
-}
-
-.core-panel__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 4px 8px;
-}
-
-.core-panel__loading {
-  padding: 24px 0;
-  color: var(--text-muted);
-  font-size: var(--fs-small);
-}
-
-.core-list {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.core-list__item {
-  display: flex;
-}
-
-.core-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 84px auto;
-  align-items: center;
-  gap: 12px;
+.assets-table {
   width: 100%;
-  padding: 3px 8px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
 
-.core-row:hover {
-  background: var(--bg-hover);
-}
-
-.core-row__main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.core-row__name {
-  font-size: var(--fs-body);
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.core-row__role {
-  font-size: var(--fs-aux);
-  line-height: 1.35;
-  color: var(--text-muted);
-}
-
-.core-row__spark {
-  width: 84px;
-  height: 28px;
-}
-
-.core-row__spark-line {
-  fill: none;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-
-.core-row__spark-line--up {
-  stroke: var(--up);
-}
-
-.core-row__spark-line--down {
-  stroke: var(--down);
-}
-
-.core-row__numbers {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0;
-  min-width: 92px;
-}
-
-.core-row__value {
-  font-size: var(--fs-h2);
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--text-primary);
-}
-
-.core-row__change {
-  font-size: var(--fs-small);
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.core-row__change.is-neutral {
-  color: var(--neutral);
-}
-
-.core-row__arrow {
-  margin-right: 2px;
-}
-
-.core-panel__note {
-  margin: 0;
-  padding-top: 6px;
+.assets-table thead th {
+  padding: 8px 20px;
   border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   font-size: var(--fs-aux);
-  line-height: 1.45;
+  font-weight: 600;
   color: var(--text-muted);
-}
-
-.signals {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.signals__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.signals__grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-}
-
-.signal-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 20px 22px;
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--signal-color);
-  border-radius: var(--radius-panel);
-  background: var(--bg-panel);
   text-align: left;
-  cursor: pointer;
-  transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
-.signal-card:hover {
+.assets-table .assets-table__num {
+  text-align: right;
+}
+
+.assets-table__row {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.assets-table__row:hover {
   background: var(--bg-hover);
 }
 
-.signal-card:focus-visible {
-  outline: 2px dashed var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.signal-card--orange {
-  --signal-color: var(--orange);
-}
-
-.signal-card--purple {
-  --signal-color: var(--purple);
-}
-
-.signal-card--teal {
-  --signal-color: var(--teal);
-}
-
-.signal-card__title {
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--signal-color);
-}
-
-.signal-card__headline {
-  font-size: var(--fs-h2);
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--text-primary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.signal-card__detail {
+.assets-table td {
+  padding: 9px 20px;
+  border-bottom: 1px solid var(--border);
   font-size: var(--fs-small);
-  line-height: 1.6;
-  color: var(--text-secondary);
 }
 
-.signal-card__action {
-  margin-top: 4px;
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  color: var(--signal-color);
+.assets-table td:first-child {
+  color: var(--text-primary);
+  font-weight: 500;
 }
 
-.more {
+.assets-table td.assets-table__num {
+  color: var(--text-primary);
+  text-align: right;
+}
+
+/* ---------- 右侧关注栏 ---------- */
+.watchbar {
+  position: sticky;
+  top: 96px;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  max-height: calc(100vh - 116px);
+  overflow-y: auto;
 }
 
-.more__head {
+.watch-module {
+  padding: 16px 18px;
+}
+
+.watch-module__head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
 }
 
-.more__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.2fr);
-  gap: 20px;
-}
-
-.rank-panel,
-.news-panel {
-  padding: 20px 22px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--bg-panel);
-}
-
-.rank-panel__title {
-  margin: 0 0 12px;
+.watch-module__head .section-title {
   font-size: var(--fs-h2);
+}
+
+.watch-module__empty {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.risk-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.risk-item__name {
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--text-primary);
 }
 
-.rank-list,
-.news-list {
+.risk-item__value {
+  font-size: var(--fs-aux);
+  color: var(--text-secondary);
+}
+
+.macro-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1483,70 +1245,26 @@ function toneClass(value: number): string {
   list-style: none;
 }
 
-.rank-list__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.rank-list__row:last-child {
-  border-bottom: 0;
-}
-
-.rank-list__name {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: var(--fs-small);
-  text-align: left;
-  cursor: pointer;
-}
-
-.rank-list__name:hover {
-  color: var(--accent);
-}
-
-.rank-list__category {
-  font-size: var(--fs-aux);
-  color: var(--text-muted);
-}
-
-.rank-list__value {
-  font-size: var(--fs-small);
-  font-weight: 600;
-}
-
-.rank-list__empty {
-  padding: 12px 0;
-  font-size: var(--fs-small);
-  color: var(--text-muted);
-}
-
-.news-list__row {
+.macro-list__row {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 9px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--border);
 }
 
-.news-list__row:last-child {
+.macro-list__row:last-child {
   border-bottom: 0;
 }
 
-.news-list__date {
+.macro-list__date {
   font-size: var(--fs-aux);
   color: var(--text-muted);
 }
 
-.news-list__title {
+.macro-list__name {
   font-size: var(--fs-small);
-  line-height: 1.5;
+  line-height: 1.4;
   color: var(--text-primary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1554,113 +1272,25 @@ function toneClass(value: number): string {
   overflow: hidden;
 }
 
-.news-panel .link-button {
-  margin-top: 12px;
-}
-
-.research-entry {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 24px 26px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--bg-panel-2);
-}
-
-.research-entry__text {
-  max-width: 520px;
-}
-
-.research-entry__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.research-link {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg-panel);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.research-link:hover {
-  border-color: var(--select-border);
-  background: var(--bg-hover);
-}
-
-.research-link__title {
-  font-size: var(--fs-small);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.research-link__hint {
+.macro-list__fact {
   font-size: var(--fs-aux);
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
-@media (max-width: 1439px) {
-  .state-panel__chart {
-    aspect-ratio: 960 / 190;
-  }
-
-  .signals__head > div {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 10px;
-  }
+.watch-module .ghost-link {
+  margin-top: 10px;
 }
 
+/* ---------- 响应式 ---------- */
 @media (max-width: 1180px) {
-  .overview__top {
+  .overview__shell {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .state-panel {
-    min-height: 0;
-  }
-
-  .signals__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .more__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .news-panel {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 760px) {
-  .signals__grid,
-  .more__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .state-panel,
-  .core-panel {
-    padding: 18px;
-  }
-
-  .core-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .core-row__spark {
-    display: none;
+  .markets-nav,
+  .watchbar {
+    position: static;
+    max-height: none;
   }
 }
 </style>

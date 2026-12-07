@@ -144,13 +144,25 @@ def get_news(request: Request, news_id: str) -> NewsDetailResponse:
 def list_summaries(
     request: Request,
     q: str | None = Query(default=None, max_length=100),
-    topic: str | None = Query(default=None),
+    topics: str | None = Query(default=None),
     level: str | None = Query(default=None),
     sentiment: str | None = Query(default=None),
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> SummaryListResponse:
-    return _news_service(request).list_summaries(q, topic, level, sentiment, page, page_size)
+    topic_list = [t.strip() for t in (topics or "").split(",") if t.strip()]
+    return _news_service(request).list_summaries(
+        q,
+        topic_list or None,
+        level,
+        sentiment,
+        start,
+        end,
+        page,
+        page_size,
+    )
 
 
 @news_router.get("/summaries/{name}", response_model=SummaryDetailResponse)

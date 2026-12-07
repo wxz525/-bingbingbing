@@ -558,7 +558,6 @@ function macroFactText(event: CalendarEvent): string {
         <section class="panel market-state">
           <div class="panel__head">
             <div>
-              <span class="eyebrow">MARKET STATE</span>
               <h1 class="market-state__title">{{ stateAsset }}</h1>
             </div>
             <button type="button" class="ghost-link" @click="emit('open-asset', stateAsset)">
@@ -646,7 +645,6 @@ function macroFactText(event: CalendarEvent): string {
         <section class="panel global-markets">
           <div class="panel__head">
             <div>
-              <span class="eyebrow">GLOBAL MARKETS</span>
               <h2 class="section-title">全球核心资产</h2>
             </div>
             <div class="global-markets__tabs" role="group" aria-label="资产类别">
@@ -681,7 +679,6 @@ function macroFactText(event: CalendarEvent): string {
         <!-- WATCHLIST -->
         <section class="panel watch-module">
           <div class="watch-module__head">
-            <span class="eyebrow">WATCHLIST</span>
             <span class="section-title">自选资产</span>
           </div>
           <p class="watch-module__empty">暂无自选资产。自选管理功能尚未接入，后续可在资产详情中标记关注。</p>
@@ -690,7 +687,6 @@ function macroFactText(event: CalendarEvent): string {
         <!-- RISK MONITOR -->
         <section class="panel watch-module">
           <div class="watch-module__head">
-            <span class="eyebrow">RISK MONITOR</span>
             <span class="section-title">风险监测</span>
           </div>
           <div v-if="riskSignal" class="risk-item">
@@ -704,7 +700,6 @@ function macroFactText(event: CalendarEvent): string {
         <!-- MACRO EVENTS -->
         <section class="panel watch-module">
           <div class="watch-module__head">
-            <span class="eyebrow">MACRO EVENTS</span>
             <span class="section-title">宏观事件</span>
           </div>
           <div v-if="macroLoading" class="watch-module__empty">宏观事件加载中</div>
@@ -909,15 +904,6 @@ function macroFactText(event: CalendarEvent): string {
 
 .panel__head .section-title {
   font-size: var(--fs-h1);
-}
-
-.eyebrow {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-muted);
 }
 
 .market-state__title {

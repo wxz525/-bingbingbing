@@ -112,18 +112,22 @@ class NewsService:
     def list_summaries(
         self,
         keyword: str | None,
-        topic: str | None,
+        topics: list[str] | None,
         level: str | None,
         sentiment: str | None,
+        start_date: str | None,
+        end_date: str | None,
         page: int,
         page_size: int,
     ) -> SummaryListResponse:
         normalized = keyword.strip() if keyword else None
         rows, total = self._summaries.list_summaries(
             normalized or None,
-            topic or None,
+            topics or [],
             level or None,
             sentiment or None,
+            start_date or None,
+            end_date or None,
             page,
             page_size,
         )

@@ -105,9 +105,11 @@ export function getNews(newsId: string, signal?: AbortSignal): Promise<NewsDetai
 export function listSummaries(
   params: {
     keyword?: string
-    topic?: string
-    level?: string
-    sentiment?: string
+    topics?: string[]
+    level?: string[]
+    sentiment?: string[]
+    start?: string
+    end?: string
     page?: number
     pageSize?: number
   } = {},
@@ -117,14 +119,20 @@ export function listSummaries(
   if (params.keyword) {
     search.set('q', params.keyword)
   }
-  if (params.topic) {
-    search.set('topic', params.topic)
+  if (params.topics && params.topics.length) {
+    search.set('topics', params.topics.join(','))
   }
-  if (params.level) {
-    search.set('level', params.level)
+  if (params.level && params.level.length) {
+    search.set('level', params.level.join(','))
   }
-  if (params.sentiment) {
-    search.set('sentiment', params.sentiment)
+  if (params.sentiment && params.sentiment.length) {
+    search.set('sentiment', params.sentiment.join(','))
+  }
+  if (params.start) {
+    search.set('start', params.start)
+  }
+  if (params.end) {
+    search.set('end', params.end)
   }
   search.set('page', String(params.page ?? 1))
   search.set('page_size', String(params.pageSize ?? 20))

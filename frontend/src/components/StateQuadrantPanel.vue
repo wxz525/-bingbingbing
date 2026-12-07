@@ -266,23 +266,23 @@ const rangeText = computed(() => {
 }
 
 .quadrant__zone {
-  opacity: 0.7;
+  opacity: 1;
 }
 
 .quadrant__zone--up-high {
-  fill: var(--up-soft);
+  fill: var(--scenario-up-high);
 }
 
 .quadrant__zone--up-low {
-  fill: var(--gold-soft);
+  fill: var(--scenario-up-low);
 }
 
 .quadrant__zone--down-low {
-  fill: var(--down-soft);
+  fill: var(--scenario-down-low);
 }
 
 .quadrant__zone--down-high {
-  fill: var(--purple-soft);
+  fill: var(--scenario-down-high);
 }
 
 .quadrant__axis {

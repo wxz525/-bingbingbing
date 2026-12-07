@@ -557,9 +557,11 @@ class SummaryRepository:
     def list_summaries(
         self,
         keyword: str | None,
-        topic: str | None,
+        topics: list[str],
         level: str | None,
         sentiment: str | None,
+        start_date: str | None,
+        end_date: str | None,
         page: int,
         page_size: int,
     ) -> tuple[list[dict[str, Any]], int]:
@@ -572,12 +574,25 @@ class SummaryRepository:
                 if text in item["title"].lower()
                 or text in (item["institution"] or "").lower()
             ]
-        if topic:
-            items = [item for item in items if topic in item.get("topics", [])]
+        if topics:
+            items = [
+                item
+                for item in items
+                if any(t in item.get("topics", []) for t in topics)
+            ]
         if level:
-            items = [item for item in items if item.get("market_level") == level]
+            levels = [value.strip() for value in level.split(",") if value.strip()]
+            if levels:
+                items = [item for item in items if item.get("market_level") in levels]
         if sentiment:
-            items = [item for item in items if item.get("sentiment") == sentiment]
+            sentiments = [value.strip() for value in sentiment.split(",") if value.strip()]
+            if sentiments:
+                items = [item for item in items if item.get("sentiment") in sentiments]
+        if start_date:
+            items = [item for item in items if (item.get("date") or "") >= start_date]
+        if end_date:
+            items = [item for item in items if (item.get("date") or "") <= end_date]
+        items = sorted(items, key=lambda item: item.get("date") or "", reverse=True)
         total = len(items)
         start = (page - 1) * page_size
         return items[start : start + page_size], total

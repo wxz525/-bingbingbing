@@ -25,7 +25,6 @@ import { renderMarkdown } from '@/utils/markdown'
 import SentimentChart from '@/components/SentimentChart.vue'
 
 const NEWS_PAGE_SIZE = 20
-const SUMMARY_PAGE_SIZE = 20
 const POLL_INTERVAL = 5000
 /** 新闻情绪强度图暂时隐藏，保留组件与接口以便后续恢复 */
 const SHOW_SENTIMENT_CHART = false
@@ -63,7 +62,25 @@ const SENTIMENT_TYPE: Record<string, 'success' | 'info' | 'danger'> = {
   bearish: 'success',
 }
 
-const activeSection = ref<'news' | 'summaries' | 'sentiment'>('news')
+const activeSection = ref<'news' | 'sentiment'>('news')
+
+const INFO_TYPE_OPTIONS = [
+  { value: 'news', label: '新闻' },
+  { value: 'summary', label: '资金流' },
+]
+type InfoKind = 'news' | 'summary'
+interface InfoItem {
+  key: string
+  kind: InfoKind
+  refId: string
+  title: string
+  date: string
+  source: string
+  sentiment: string
+  topics: string[]
+  stocks: string[]
+  market_level: string
+}
 
 const newsMeta = ref<NewsMeta | null>(null)
 const newsKeyword = ref('')
@@ -71,29 +88,17 @@ const newsRange = ref<[string, string] | null>(null)
 const newsTopics = ref<string[]>([])
 const newsLevels = ref<string[]>([])
 const newsSentiments = ref<string[]>([])
-const newsItems = ref<NewsListItem[]>([])
-const newsTotal = ref(0)
-const newsPage = ref(1)
-const newsLoading = ref(false)
-const newsError = ref('')
-const selectedNewsId = ref('')
-const newsDetail = ref<NewsDetail | null>(null)
-const newsDetailLoading = ref(false)
-const newsDetailError = ref('')
-
-const summaryKeyword = ref('')
-const summaryTopic = ref<string>('')
-const summaryLevel = ref<string>('')
-const summarySentiment = ref<string>('')
-const summaryItems = ref<SummaryListItem[]>([])
-const summaryTotal = ref(0)
-const summaryPage = ref(1)
-const summaryLoading = ref(false)
-const summaryError = ref('')
-const selectedSummaryName = ref('')
-const summaryDetail = ref<SummaryDetail | null>(null)
-const summaryDetailLoading = ref(false)
-const summaryDetailError = ref('')
+const infoTypes = ref<string[]>([])
+const infoItems = ref<InfoItem[]>([])
+const infoTotal = ref(0)
+const infoPage = ref(1)
+const infoLoading = ref(false)
+const infoError = ref('')
+const selectedInfoKey = ref('')
+const infoDetail = ref<NewsDetail | SummaryDetail | null>(null)
+const infoDetailKind = ref<InfoKind | null>(null)
+const infoDetailLoading = ref(false)
+const infoDetailError = ref('')
 const relatedNews = ref<NewsListItem[]>([])
 const relatedNewsLoading = ref(false)
 const expandedRelatedId = ref<string | null>(null)
@@ -118,12 +123,9 @@ const eventLoading = ref(false)
 const eventError = ref('')
 
 let newsController: AbortController | null = null
-let summaryController: AbortController | null = null
 let sentimentController: AbortController | null = null
 let newsListRequestId = 0
 let newsDetailRequestId = 0
-let summaryListRequestId = 0
-let summaryDetailRequestId = 0
 let sentimentRequestId = 0
 let pollTimer: number | null = null
 
@@ -139,9 +141,16 @@ const metaSummary = computed(() => {
     meta.min_date && meta.max_date ? `${meta.min_date} ~ ${meta.max_date}` : '日期未知'
   return `共 ${meta.total.toLocaleString('zh-CN')} 条 · ${range} · ${meta.source_count} 个来源`
 })
-const summaryHtml = computed(() =>
-  summaryDetail.value ? renderMarkdown(summaryDetail.value.content) : '',
-)
+const infoContentHtml = computed(() => {
+  const detail = infoDetail.value
+  if (!detail) {
+    return ''
+  }
+  if (infoDetailKind.value === 'summary') {
+    return renderMarkdown((detail as SummaryDetail).content)
+  }
+  return ''
+})
 
 function toErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiRequestError) {
@@ -171,7 +180,7 @@ async function refreshWhileIndexing(): Promise<void> {
   if (!isIndexing.value) {
     stopPolling()
   }
-  await loadNews()
+  await loadInfo()
 }
 
 async function loadNewsMeta(): Promise<void> {
@@ -188,184 +197,174 @@ async function loadNewsMeta(): Promise<void> {
   }
 }
 
-async function loadNews(): Promise<void> {
-  newsLoading.value = true
-  newsError.value = ''
+function newsToInfoItem(item: NewsListItem): InfoItem {
+  return {
+    key: `news-${item.id}`,
+    kind: 'news',
+    refId: item.id,
+    title: item.title,
+    date: item.date ?? '',
+    source: item.source ?? '',
+    sentiment: item.sentiment ?? '',
+    topics: item.topics,
+    stocks: item.stocks,
+    market_level: item.market_level ?? '',
+  }
+}
+
+function summaryToInfoItem(item: SummaryListItem): InfoItem {
+  return {
+    key: `summary-${item.name}`,
+    kind: 'summary',
+    refId: item.name,
+    title: item.title,
+    date: item.date ?? '',
+    source: item.institution ?? '',
+    sentiment: item.sentiment ?? '',
+    topics: item.topics,
+    stocks: [],
+    market_level: item.market_level ?? '',
+  }
+}
+
+const FETCH_PAGE_SIZE = 100
+
+async function loadInfo(): Promise<void> {
+  infoLoading.value = true
+  infoError.value = ''
   const requestId = ++newsListRequestId
+  const useNews = infoTypes.value.length === 0 || infoTypes.value.includes('news')
+  const useSummary = infoTypes.value.length === 0 || infoTypes.value.includes('summary')
   try {
-    const response = await listNews({
+    const commonParams = {
       keyword: newsKeyword.value.trim() || undefined,
       start: newsRange.value?.[0],
       end: newsRange.value?.[1],
       topics: newsTopics.value.length ? newsTopics.value : undefined,
       level: newsLevels.value.length ? newsLevels.value : undefined,
       sentiment: newsSentiments.value.length ? newsSentiments.value : undefined,
-      page: newsPage.value,
-      pageSize: NEWS_PAGE_SIZE,
-    })
+      page: 1,
+      pageSize: FETCH_PAGE_SIZE,
+    }
+    const tasks: Promise<{ kind: InfoKind; items: InfoItem[]; total: number }>[] = []
+    if (useNews) {
+      tasks.push(
+        listNews(commonParams).then((r) => ({
+          kind: 'news' as InfoKind,
+          items: r.items.map(newsToInfoItem),
+          total: r.total,
+        })),
+      )
+    }
+    if (useSummary) {
+      tasks.push(
+        listSummaries(commonParams).then((r) => ({
+          kind: 'summary' as InfoKind,
+          items: r.items.map(summaryToInfoItem),
+          total: r.total,
+        })),
+      )
+    }
+    const results = await Promise.all(tasks)
     if (requestId !== newsListRequestId) {
       return
     }
-    newsItems.value = response.items
-    newsTotal.value = response.total
+    const merged = results.flatMap((r) => r.items).sort((a, b) => (b.date > a.date ? 1 : -1))
+    infoTotal.value = results.reduce((sum, r) => sum + r.total, 0)
+    const start = (infoPage.value - 1) * NEWS_PAGE_SIZE
+    infoItems.value = merged.slice(start, start + NEWS_PAGE_SIZE)
   } catch (error) {
     if (isAbortError(error) || requestId !== newsListRequestId) {
       return
     }
-    newsItems.value = []
-    newsTotal.value = 0
-    newsError.value = toErrorMessage(error, '新闻列表加载失败，请稍后重试')
+    infoItems.value = []
+    infoTotal.value = 0
+    infoError.value = toErrorMessage(error, '资讯列表加载失败，请稍后重试')
   } finally {
     if (requestId === newsListRequestId) {
-      newsLoading.value = false
+      infoLoading.value = false
     }
   }
 }
 
-function searchNews(): void {
-  newsPage.value = 1
+function searchInfo(): void {
+  infoPage.value = 1
   newsController?.abort()
-  selectedNewsId.value = ''
-  newsDetail.value = null
-  newsDetailError.value = ''
-  void loadNews()
+  selectedInfoKey.value = ''
+  infoDetail.value = null
+  infoDetailError.value = ''
+  void loadInfo()
 }
 
-function resetNews(): void {
+function resetInfo(): void {
   newsKeyword.value = ''
   newsRange.value = null
   newsTopics.value = []
   newsLevels.value = []
   newsSentiments.value = []
-  searchNews()
+  infoTypes.value = []
+  searchInfo()
 }
 
 /** 网状筛选：点击即切换选中并立即生效，同一维度内多选为「或」关系 */
-function toggleNewsFilter(dimension: 'topics' | 'levels' | 'sentiments', value: string): void {
+function toggleNewsFilter(
+  dimension: 'topics' | 'levels' | 'sentiments' | 'infoTypes',
+  value: string,
+): void {
   const target =
     dimension === 'topics'
       ? newsTopics
       : dimension === 'levels'
         ? newsLevels
-        : newsSentiments
+        : dimension === 'sentiments'
+          ? newsSentiments
+          : infoTypes
   target.value = target.value.includes(value)
     ? target.value.filter((item) => item !== value)
     : [...target.value, value]
-  searchNews()
+  searchInfo()
 }
 
-function changeNewsPage(page: number): void {
-  newsPage.value = page
-  void loadNews()
+function changeInfoPage(page: number): void {
+  infoPage.value = page
+  void loadInfo()
 }
 
-async function selectNews(item: NewsListItem): Promise<void> {
-  selectedNewsId.value = item.id
+async function selectInfo(item: InfoItem): Promise<void> {
+  selectedInfoKey.value = item.key
+  infoDetailKind.value = item.kind
   newsController?.abort()
+  relatedNews.value = []
+  relatedNewsLoading.value = false
   const controller = new AbortController()
   newsController = controller
   const requestId = ++newsDetailRequestId
-  newsDetail.value = null
-  newsDetailError.value = ''
-  newsDetailLoading.value = true
+  infoDetail.value = null
+  infoDetailError.value = ''
+  infoDetailLoading.value = true
   try {
-    const response = await getNews(item.id, controller.signal)
+    const response =
+      item.kind === 'news'
+        ? await getNews(item.refId, controller.signal)
+        : await getSummary(item.refId, controller.signal)
     if (requestId !== newsDetailRequestId) {
       return
     }
-    newsDetail.value = response
+    infoDetail.value = response
+    if (item.kind === 'summary') {
+      void loadRelatedNews(response as SummaryDetail)
+    }
   } catch (error) {
     if (isAbortError(error) || requestId !== newsDetailRequestId) {
       return
     }
-    newsDetailError.value = toErrorMessage(error, '新闻正文加载失败，请稍后重试')
+    infoDetailError.value = toErrorMessage(
+      error,
+      item.kind === 'news' ? '新闻正文加载失败，请稍后重试' : '摘要内容加载失败，请稍后重试',
+    )
   } finally {
     if (requestId === newsDetailRequestId) {
-      newsDetailLoading.value = false
-    }
-  }
-}
-
-async function loadSummaries(): Promise<void> {
-  summaryLoading.value = true
-  summaryError.value = ''
-  const requestId = ++summaryListRequestId
-  try {
-    const response = await listSummaries({
-      keyword: summaryKeyword.value.trim() || undefined,
-      topic: summaryTopic.value || undefined,
-      level: summaryLevel.value || undefined,
-      sentiment: summarySentiment.value || undefined,
-      page: summaryPage.value,
-      pageSize: SUMMARY_PAGE_SIZE,
-    })
-    if (requestId !== summaryListRequestId) {
-      return
-    }
-    summaryItems.value = response.items
-    summaryTotal.value = response.total
-  } catch (error) {
-    if (isAbortError(error) || requestId !== summaryListRequestId) {
-      return
-    }
-    summaryItems.value = []
-    summaryTotal.value = 0
-    summaryError.value = toErrorMessage(error, '资金流摘要加载失败，请稍后重试')
-  } finally {
-    if (requestId === summaryListRequestId) {
-      summaryLoading.value = false
-    }
-  }
-}
-
-function searchSummaries(): void {
-  summaryPage.value = 1
-  summaryController?.abort()
-  selectedSummaryName.value = ''
-  summaryDetail.value = null
-  summaryDetailError.value = ''
-  void loadSummaries()
-}
-
-function resetSummaries(): void {
-  summaryKeyword.value = ''
-  summaryTopic.value = ''
-  summaryLevel.value = ''
-  summarySentiment.value = ''
-  searchSummaries()
-}
-
-function changeSummaryPage(page: number): void {
-  summaryPage.value = page
-  void loadSummaries()
-}
-
-async function selectSummary(item: SummaryListItem): Promise<void> {
-  selectedSummaryName.value = item.name
-  summaryController?.abort()
-  relatedNews.value = []
-  relatedNewsLoading.value = false
-  const controller = new AbortController()
-  summaryController = controller
-  const requestId = ++summaryDetailRequestId
-  summaryDetail.value = null
-  summaryDetailError.value = ''
-  summaryDetailLoading.value = true
-  try {
-    const response = await getSummary(item.name, controller.signal)
-    if (requestId !== summaryDetailRequestId) {
-      return
-    }
-    summaryDetail.value = response
-    void loadRelatedNews(response)
-  } catch (error) {
-    if (isAbortError(error) || requestId !== summaryDetailRequestId) {
-      return
-    }
-    summaryDetailError.value = toErrorMessage(error, '摘要内容加载失败，请稍后重试')
-  } finally {
-    if (requestId === summaryDetailRequestId) {
-      summaryDetailLoading.value = false
+      infoDetailLoading.value = false
     }
   }
 }
@@ -537,10 +536,11 @@ function openEvent(item: NewsListItem): void {
   newsTopics.value = []
   newsLevels.value = []
   newsSentiments.value = []
-  newsPage.value = 1
-  newsItems.value = []
-  void loadNews()
-  void selectNews(item)
+  infoTypes.value = ['news']
+  infoPage.value = 1
+  infoItems.value = []
+  void loadInfo()
+  void selectInfo(newsToInfoItem(item))
 }
 
 function formatCount(value: number): string {
@@ -566,8 +566,7 @@ function shareText(part: number, total: number): string {
 
 onMounted(() => {
   void loadNewsMeta()
-  void loadNews()
-  void loadSummaries()
+  void loadInfo()
   void loadSentimentOverview()
   void loadSentimentSeries()
   void loadEvents()
@@ -576,7 +575,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopPolling()
   newsController?.abort()
-  summaryController?.abort()
   sentimentController?.abort()
 })
 </script>
@@ -597,7 +595,7 @@ onBeforeUnmount(() => {
     </header>
 
     <el-tabs v-model="activeSection" class="news-center__tabs">
-      <el-tab-pane label="新闻资讯" name="news">
+      <el-tab-pane label="资讯" name="news">
         <div class="news-layout">
           <div class="news-filters__sentiment">
             <span class="news-filters__label">全部情绪</span>
@@ -609,6 +607,19 @@ onBeforeUnmount(() => {
                 class="news-chip"
                 :class="{ 'is-active': newsSentiments.includes(opt.value) }"
                 @click="toggleNewsFilter('sentiments', opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+            <span class="news-filters__label" style="margin-top: 12px">资讯类型</span>
+            <div class="news-filters__chips news-filters__chips--vertical">
+              <button
+                v-for="opt in INFO_TYPE_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="news-chip"
+                :class="{ 'is-active': infoTypes.includes(opt.value) }"
+                @click="toggleNewsFilter('infoTypes', opt.value)"
               >
                 {{ opt.label }}
               </button>
@@ -650,9 +661,9 @@ onBeforeUnmount(() => {
           <el-input
             v-model="newsKeyword"
             class="news-toolbar__search"
-            placeholder="搜索新闻标题或来源"
+            placeholder="搜索标题或来源/机构"
             clearable
-            @keyup.enter="searchNews"
+            @keyup.enter="searchInfo"
           />
           <el-date-picker
             v-model="newsRange"
@@ -662,8 +673,8 @@ onBeforeUnmount(() => {
             end-placeholder="结束日期"
             class="news-toolbar__range"
           />
-          <el-button type="primary" @click="searchNews">查询</el-button>
-          <el-button @click="resetNews">重置</el-button>
+          <el-button type="primary" @click="searchInfo">查询</el-button>
+          <el-button @click="resetInfo">重置</el-button>
           <span v-if="metaSummary && !isIndexing" class="news-toolbar__stats">{{ metaSummary }}</span>
         </div>
 
@@ -692,27 +703,35 @@ onBeforeUnmount(() => {
           :title="`新闻索引正在后台构建，已处理 ${(newsMeta?.indexed_rows ?? 0).toLocaleString('zh-CN')} 条；构建完成后可检索全部新闻`"
         />
         <el-alert
-          v-if="newsError"
+          v-if="infoError"
           class="news-center__alert"
           type="error"
           :closable="false"
           show-icon
-          :title="newsError"
+          :title="infoError"
         />
 
         <div class="news-body">
-          <section class="news-list" v-loading="newsLoading">
+          <section class="news-list" v-loading="infoLoading">
             <button
-              v-for="item in newsItems"
-              :key="item.id"
+              v-for="item in infoItems"
+              :key="item.key"
               type="button"
               class="news-item"
-              :class="{ 'news-item--active': item.id === selectedNewsId }"
-              @click="selectNews(item)"
+              :class="{ 'news-item--active': item.key === selectedInfoKey }"
+              @click="selectInfo(item)"
             >
-              <span class="news-item__title">{{ item.title }}</span>
+              <span class="news-item__title">
+                <el-tag
+                  size="small"
+                  :type="item.kind === 'news' ? '' : 'warning'"
+                  effect="plain"
+                  style="margin-right: 6px"
+                >{{ item.kind === 'news' ? '新闻' : '资金流' }}</el-tag>
+                {{ item.title }}
+              </span>
               <span class="news-item__meta">
-                <span>{{ item.date ?? '日期未知' }}</span>
+                <span>{{ item.date || '日期未知' }}</span>
                 <span v-if="item.source">{{ item.source }}</span>
                 <span v-if="item.stocks.length" class="news-item__stocks">
                   {{ item.stocks.length }} 只个股
@@ -741,49 +760,56 @@ onBeforeUnmount(() => {
             </button>
 
             <el-empty
-              v-if="!newsItems.length && !newsLoading"
-              :description="isIndexing ? '索引构建中，暂无数据' : '没有匹配的新闻'"
+              v-if="!infoItems.length && !infoLoading"
+              :description="isIndexing ? '索引构建中，暂无数据' : '没有匹配的资讯'"
               :image-size="80"
             />
 
             <el-pagination
-              v-if="newsTotal > NEWS_PAGE_SIZE"
+              v-if="infoTotal > NEWS_PAGE_SIZE"
               class="news-list__pagination"
               layout="prev, pager, next"
               small
-              :total="newsTotal"
+              :total="infoTotal"
               :page-size="NEWS_PAGE_SIZE"
-              :current-page="newsPage"
-              @current-change="changeNewsPage"
+              :current-page="infoPage"
+              @current-change="changeInfoPage"
             />
           </section>
 
-          <section class="news-detail" v-loading="newsDetailLoading">
+          <section class="news-detail" v-loading="infoDetailLoading">
             <el-alert
-              v-if="newsDetailError"
+              v-if="infoDetailError"
               type="error"
               :closable="false"
               show-icon
-              :title="newsDetailError"
+              :title="infoDetailError"
             />
-            <template v-else-if="newsDetail">
-              <h2 class="news-detail__title">{{ newsDetail.title }}</h2>
+            <template v-else-if="infoDetail">
+              <h2 class="news-detail__title">{{ infoDetail.title }}</h2>
               <div class="news-detail__meta">
-                <span>{{ newsDetail.date ?? '日期未知' }}</span>
-                <span v-if="newsDetail.source">来源：{{ newsDetail.source }}</span>
-                <span v-if="newsDetail.market_level">层级：{{ LEVEL_LABEL[newsDetail.market_level] ?? newsDetail.market_level }}</span>
+                <span>{{ infoDetail.date ?? '日期未知' }}</span>
+                <span v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).source">
+                  来源：{{ (infoDetail as NewsDetail).source }}
+                </span>
+                <span v-else-if="infoDetailKind === 'summary' && (infoDetail as SummaryDetail).institution">
+                  机构：{{ (infoDetail as SummaryDetail).institution }}
+                </span>
+                <span v-if="infoDetail.market_level">
+                  层级：{{ LEVEL_LABEL[infoDetail.market_level] ?? infoDetail.market_level }}
+                </span>
               </div>
-              <div v-if="newsDetail.sentiment || newsDetail.topics.length" class="news-detail__tags">
+              <div v-if="infoDetail.sentiment || infoDetail.topics.length" class="news-detail__tags">
                 <el-tag
-                  v-if="newsDetail.sentiment && SENTIMENT_TYPE[newsDetail.sentiment]"
-                  :type="SENTIMENT_TYPE[newsDetail.sentiment]"
+                  v-if="infoDetail.sentiment && SENTIMENT_TYPE[infoDetail.sentiment]"
+                  :type="SENTIMENT_TYPE[infoDetail.sentiment]"
                   effect="light"
                   round
                 >
-                  {{ SENTIMENT_OPTIONS.find((o) => o.value === newsDetail!.sentiment)?.label ?? newsDetail!.sentiment }}
+                  {{ SENTIMENT_OPTIONS.find((o) => o.value === infoDetail!.sentiment)?.label ?? infoDetail!.sentiment }}
                 </el-tag>
                 <el-tag
-                  v-for="topic in newsDetail.topics"
+                  v-for="topic in infoDetail.topics"
                   :key="topic"
                   effect="plain"
                   round
@@ -791,9 +817,9 @@ onBeforeUnmount(() => {
                   {{ TOPIC_LABEL[topic] ?? topic }}
                 </el-tag>
               </div>
-              <div v-if="newsDetail.stocks.length" class="news-detail__stocks">
+              <div v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).stocks.length" class="news-detail__stocks">
                 <el-tag
-                  v-for="code in newsDetail.stocks"
+                  v-for="code in (infoDetail as NewsDetail).stocks"
                   :key="code"
                   size="small"
                   type="info"
@@ -802,173 +828,17 @@ onBeforeUnmount(() => {
                   {{ code }}
                 </el-tag>
               </div>
-              <div class="news-detail__content">{{ newsDetail.content }}</div>
-            </template>
-            <el-empty v-else description="选择左侧新闻查看正文" :image-size="100" />
-          </section>
-        </div>
-          </div>
-        </div>
-      </el-tab-pane>
+              <div
+                v-if="infoDetailKind === 'news'"
+                class="news-detail__content"
+              >{{ (infoDetail as NewsDetail).content }}</div>
+              <div
+                v-else
+                class="news-detail__markdown"
+                v-html="infoContentHtml"
+              ></div>
 
-      <el-tab-pane label="资金流摘要" name="summaries">
-        <div class="news-toolbar">
-          <el-input
-            v-model="summaryKeyword"
-            class="news-toolbar__search"
-            placeholder="搜索摘要标题或机构"
-            clearable
-            @keyup.enter="searchSummaries"
-          />
-          <el-select
-            v-model="summaryTopic"
-            placeholder="全部主题"
-            clearable
-            class="news-toolbar__filter"
-            @change="searchSummaries"
-          >
-            <el-option
-              v-for="opt in TOPIC_OPTIONS"
-              :key="opt.value"
-              :value="opt.value"
-              :label="opt.label"
-            />
-          </el-select>
-          <el-select
-            v-model="summaryLevel"
-            placeholder="全部层级"
-            clearable
-            class="news-toolbar__filter"
-            @change="searchSummaries"
-          >
-            <el-option
-              v-for="opt in LEVEL_OPTIONS"
-              :key="opt.value"
-              :value="opt.value"
-              :label="opt.label"
-            />
-          </el-select>
-          <el-select
-            v-model="summarySentiment"
-            placeholder="全部情绪"
-            clearable
-            class="news-toolbar__filter"
-            @change="searchSummaries"
-          >
-            <el-option
-              v-for="opt in SENTIMENT_OPTIONS"
-              :key="opt.value"
-              :value="opt.value"
-              :label="opt.label"
-            />
-          </el-select>
-          <el-button type="primary" @click="searchSummaries">查询</el-button>
-          <el-button @click="resetSummaries">重置</el-button>
-          <span class="news-toolbar__stats">共 {{ summaryTotal }} 篇摘要</span>
-        </div>
-
-        <el-alert
-          v-if="summaryError"
-          class="news-center__alert"
-          type="error"
-          :closable="false"
-          show-icon
-          :title="summaryError"
-        />
-
-        <div class="news-body">
-          <section class="news-list" v-loading="summaryLoading">
-            <button
-              v-for="item in summaryItems"
-              :key="item.name"
-              type="button"
-              class="news-item"
-              :class="{ 'news-item--active': item.name === selectedSummaryName }"
-              @click="selectSummary(item)"
-            >
-              <span class="news-item__title">{{ item.title }}</span>
-              <span class="news-item__meta">
-                <span>{{ item.date ?? '日期未知' }}</span>
-                <span v-if="item.institution">{{ item.institution }}</span>
-              </span>
-              <span v-if="item.sentiment || item.topics.length" class="news-item__tags">
-                <el-tag
-                  v-if="item.sentiment && SENTIMENT_TYPE[item.sentiment]"
-                  :type="SENTIMENT_TYPE[item.sentiment]"
-                  size="small"
-                  effect="light"
-                  round
-                >
-                  {{ SENTIMENT_OPTIONS.find((o) => o.value === item.sentiment)?.label ?? item.sentiment }}
-                </el-tag>
-                <el-tag
-                  v-for="topic in item.topics"
-                  :key="topic"
-                  size="small"
-                  effect="plain"
-                  round
-                >
-                  {{ TOPIC_LABEL[topic] ?? topic }}
-                </el-tag>
-              </span>
-            </button>
-
-            <el-empty
-              v-if="!summaryItems.length && !summaryLoading"
-              description="没有匹配的资金流摘要"
-              :image-size="80"
-            />
-
-            <el-pagination
-              v-if="summaryTotal > SUMMARY_PAGE_SIZE"
-              class="news-list__pagination"
-              layout="prev, pager, next"
-              small
-              :total="summaryTotal"
-              :page-size="SUMMARY_PAGE_SIZE"
-              :current-page="summaryPage"
-              @current-change="changeSummaryPage"
-            />
-          </section>
-
-          <section class="news-detail" v-loading="summaryDetailLoading">
-            <el-alert
-              v-if="summaryDetailError"
-              type="error"
-              :closable="false"
-              show-icon
-              :title="summaryDetailError"
-            />
-            <template v-else-if="summaryDetail">
-              <h2 class="news-detail__title">{{ summaryDetail.title }}</h2>
-              <div class="news-detail__meta">
-                <span>{{ summaryDetail.date ?? '日期未知' }}</span>
-                <span v-if="summaryDetail.institution">
-                  机构：{{ summaryDetail.institution }}
-                </span>
-                <span v-if="summaryDetail.market_level">层级：{{ LEVEL_LABEL[summaryDetail.market_level] ?? summaryDetail.market_level }}</span>
-              </div>
-              <div v-if="summaryDetail.sentiment || summaryDetail.topics.length" class="news-detail__tags">
-                <el-tag
-                  v-if="summaryDetail.sentiment && SENTIMENT_TYPE[summaryDetail.sentiment]"
-                  :type="SENTIMENT_TYPE[summaryDetail.sentiment]"
-                  effect="light"
-                  round
-                >
-                  {{ SENTIMENT_OPTIONS.find((o) => o.value === summaryDetail!.sentiment)?.label ?? summaryDetail!.sentiment }}
-                </el-tag>
-                <el-tag
-                  v-for="topic in summaryDetail.topics"
-                  :key="topic"
-                  effect="plain"
-                  round
-                >
-                  {{ TOPIC_LABEL[topic] ?? topic }}
-                </el-tag>
-              </div>
-              <div class="news-detail__markdown" v-html="summaryHtml"></div>
-
-              <div class="related-news" v-loading="relatedNewsLoading">
+              <div v-if="infoDetailKind === 'summary'" class="related-news" v-loading="relatedNewsLoading">
                 <div class="related-news__title">相关新闻（{{ relatedNews.length }} 条）</div>
                 <el-empty
                   v-if="!relatedNewsLoading && !relatedNews.length"
@@ -977,55 +847,55 @@ onBeforeUnmount(() => {
                 />
                 <ul v-else-if="relatedNews.length" class="related-news__list">
                   <li
-                    v-for="item in relatedNews"
-                    :key="item.id"
+                    v-for="rItem in relatedNews"
+                    :key="rItem.id"
                     class="related-news__item"
-                    :class="{ 'is-expanded': expandedRelatedId === item.id }"
+                    :class="{ 'is-expanded': expandedRelatedId === rItem.id }"
                   >
                     <button
                       type="button"
                       class="related-news__head"
-                      @click="toggleRelatedNews(item)"
+                      @click="toggleRelatedNews(rItem)"
                     >
                       <span class="related-news__meta">
-                        {{ item.date ?? '' }}
+                        {{ rItem.date ?? '' }}
                         <el-tag
-                          v-if="item.sentiment && SENTIMENT_TYPE[item.sentiment]"
-                          :type="SENTIMENT_TYPE[item.sentiment]"
+                          v-if="rItem.sentiment && SENTIMENT_TYPE[rItem.sentiment]"
+                          :type="SENTIMENT_TYPE[rItem.sentiment]"
                           size="small"
                           effect="light"
                           round
                           style="margin-left: 4px"
                         >
-                          {{ SENTIMENT_OPTIONS.find((o) => o.value === item.sentiment)?.label ?? item.sentiment }}
+                          {{ SENTIMENT_OPTIONS.find((o) => o.value === rItem.sentiment)?.label ?? rItem.sentiment }}
                         </el-tag>
                       </span>
-                      <span class="related-news__title-text">{{ item.title }}</span>
+                      <span class="related-news__title-text">{{ rItem.title }}</span>
                       <span class="related-news__chev" aria-hidden="true"></span>
                     </button>
-                    <div v-if="expandedRelatedId === item.id" class="related-news__expand">
-                      <div v-if="relatedNewsDetailLoading[item.id]" class="related-news__loading">
+                    <div v-if="expandedRelatedId === rItem.id" class="related-news__expand">
+                      <div v-if="relatedNewsDetailLoading[rItem.id]" class="related-news__loading">
                         正在加载新闻正文…
                       </div>
-                      <template v-else-if="relatedNewsDetail[item.id]">
+                      <template v-else-if="relatedNewsDetail[rItem.id]">
                         <div class="related-news__expand-meta">
-                          <span>{{ relatedNewsDetail[item.id].date ?? '日期未知' }}</span>
-                          <span v-if="relatedNewsDetail[item.id].source">来源：{{ relatedNewsDetail[item.id].source }}</span>
-                          <span v-if="relatedNewsDetail[item.id].market_level">
-                            层级：{{ LEVEL_LABEL[relatedNewsDetail[item.id].market_level!] ?? relatedNewsDetail[item.id].market_level }}
+                          <span>{{ relatedNewsDetail[rItem.id].date ?? '日期未知' }}</span>
+                          <span v-if="relatedNewsDetail[rItem.id].source">来源：{{ relatedNewsDetail[rItem.id].source }}</span>
+                          <span v-if="relatedNewsDetail[rItem.id].market_level">
+                            层级：{{ LEVEL_LABEL[relatedNewsDetail[rItem.id].market_level!] ?? relatedNewsDetail[rItem.id].market_level }}
                           </span>
                         </div>
-                        <div v-if="relatedNewsDetail[item.id].sentiment || relatedNewsDetail[item.id].topics.length" class="related-news__expand-tags">
+                        <div v-if="relatedNewsDetail[rItem.id].sentiment || relatedNewsDetail[rItem.id].topics.length" class="related-news__expand-tags">
                           <el-tag
-                            v-if="relatedNewsDetail[item.id].sentiment && SENTIMENT_TYPE[relatedNewsDetail[item.id].sentiment!]"
-                            :type="SENTIMENT_TYPE[relatedNewsDetail[item.id].sentiment!]"
+                            v-if="relatedNewsDetail[rItem.id].sentiment && SENTIMENT_TYPE[relatedNewsDetail[rItem.id].sentiment!]"
+                            :type="SENTIMENT_TYPE[relatedNewsDetail[rItem.id].sentiment!]"
                             effect="light"
                             round
                           >
-                            {{ SENTIMENT_OPTIONS.find((o) => o.value === relatedNewsDetail[item.id]!.sentiment)?.label ?? relatedNewsDetail[item.id]!.sentiment }}
+                            {{ SENTIMENT_OPTIONS.find((o) => o.value === relatedNewsDetail[rItem.id]!.sentiment)?.label ?? relatedNewsDetail[rItem.id]!.sentiment }}
                           </el-tag>
                           <el-tag
-                            v-for="topic in relatedNewsDetail[item.id].topics"
+                            v-for="topic in relatedNewsDetail[rItem.id].topics"
                             :key="topic"
                             effect="plain"
                             round
@@ -1033,9 +903,9 @@ onBeforeUnmount(() => {
                             {{ TOPIC_LABEL[topic] ?? topic }}
                           </el-tag>
                         </div>
-                        <div v-if="relatedNewsDetail[item.id].stocks.length" class="related-news__expand-stocks">
+                        <div v-if="relatedNewsDetail[rItem.id].stocks.length" class="related-news__expand-stocks">
                           <el-tag
-                            v-for="code in relatedNewsDetail[item.id].stocks"
+                            v-for="code in relatedNewsDetail[rItem.id].stocks"
                             :key="code"
                             size="small"
                             type="info"
@@ -1044,8 +914,8 @@ onBeforeUnmount(() => {
                             {{ code }}
                           </el-tag>
                         </div>
-                        <div class="related-news__expand-content">{{ relatedNewsDetail[item.id].content }}</div>
-                        <button type="button" class="related-news__collapse" @click="toggleRelatedNews(item)">
+                        <div class="related-news__expand-content">{{ relatedNewsDetail[rItem.id].content }}</div>
+                        <button type="button" class="related-news__collapse" @click="toggleRelatedNews(rItem)">
                           收起
                         </button>
                       </template>
@@ -1055,8 +925,10 @@ onBeforeUnmount(() => {
                 </ul>
               </div>
             </template>
-            <el-empty v-else description="选择左侧摘要查看内容" :image-size="100" />
+            <el-empty v-else description="选择左侧资讯查看正文" :image-size="100" />
           </section>
+        </div>
+          </div>
         </div>
       </el-tab-pane>
 

@@ -68,9 +68,9 @@ const activeSection = ref<'news' | 'summaries' | 'sentiment'>('news')
 const newsMeta = ref<NewsMeta | null>(null)
 const newsKeyword = ref('')
 const newsRange = ref<[string, string] | null>(null)
-const newsTopic = ref<string>('')
-const newsLevel = ref<string>('')
-const newsSentiment = ref<string>('')
+const newsTopics = ref<string[]>([])
+const newsLevels = ref<string[]>([])
+const newsSentiments = ref<string[]>([])
 const newsItems = ref<NewsListItem[]>([])
 const newsTotal = ref(0)
 const newsPage = ref(1)
@@ -96,6 +96,9 @@ const summaryDetailLoading = ref(false)
 const summaryDetailError = ref('')
 const relatedNews = ref<NewsListItem[]>([])
 const relatedNewsLoading = ref(false)
+const expandedRelatedId = ref<string | null>(null)
+const relatedNewsDetail = ref<Record<string, NewsDetail>>({})
+const relatedNewsDetailLoading = ref<Record<string, boolean>>({})
 
 const sentimentOverview = ref<SentimentOverviewResponse | null>(null)
 const sentimentOverviewLoading = ref(false)
@@ -194,9 +197,9 @@ async function loadNews(): Promise<void> {
       keyword: newsKeyword.value.trim() || undefined,
       start: newsRange.value?.[0],
       end: newsRange.value?.[1],
-      topics: newsTopic.value ? [newsTopic.value] : undefined,
-      level: newsLevel.value || undefined,
-      sentiment: newsSentiment.value || undefined,
+      topics: newsTopics.value.length ? newsTopics.value : undefined,
+      level: newsLevels.value.length ? newsLevels.value : undefined,
+      sentiment: newsSentiments.value.length ? newsSentiments.value : undefined,
       page: newsPage.value,
       pageSize: NEWS_PAGE_SIZE,
     })
@@ -231,9 +234,23 @@ function searchNews(): void {
 function resetNews(): void {
   newsKeyword.value = ''
   newsRange.value = null
-  newsTopic.value = ''
-  newsLevel.value = ''
-  newsSentiment.value = ''
+  newsTopics.value = []
+  newsLevels.value = []
+  newsSentiments.value = []
+  searchNews()
+}
+
+/** 网状筛选：点击即切换选中并立即生效，同一维度内多选为「或」关系 */
+function toggleNewsFilter(dimension: 'topics' | 'levels' | 'sentiments', value: string): void {
+  const target =
+    dimension === 'topics'
+      ? newsTopics
+      : dimension === 'levels'
+        ? newsLevels
+        : newsSentiments
+  target.value = target.value.includes(value)
+    ? target.value.filter((item) => item !== value)
+    : [...target.value, value]
   searchNews()
 }
 
@@ -396,6 +413,32 @@ async function loadRelatedNews(summary: SummaryDetail): Promise<void> {
   }
 }
 
+async function toggleRelatedNews(item: NewsListItem): Promise<void> {
+  const isExpanded = expandedRelatedId.value === item.id
+  if (isExpanded) {
+    expandedRelatedId.value = null
+    return
+  }
+  expandedRelatedId.value = item.id
+  if (relatedNewsDetail.value[item.id] || relatedNewsDetailLoading.value[item.id]) {
+    return
+  }
+  relatedNewsDetailLoading.value = { ...relatedNewsDetailLoading.value, [item.id]: true }
+  try {
+    const response = await getNews(item.id)
+    relatedNewsDetail.value = { ...relatedNewsDetail.value, [item.id]: response }
+  } catch (error) {
+    if (isAbortError(error)) {
+      return
+    }
+    relatedNewsDetail.value = { ...relatedNewsDetail.value, [item.id]: { ...item, content: '' } }
+  } finally {
+    const next = { ...relatedNewsDetailLoading.value }
+    delete next[item.id]
+    relatedNewsDetailLoading.value = next
+  }
+}
+
 async function loadSentimentOverview(): Promise<void> {
   sentimentOverviewLoading.value = true
   try {
@@ -470,7 +513,7 @@ async function loadEvents(): Promise<void> {
   try {
     const response = await listNews({
       topics: eventTopic.value ? [eventTopic.value] : undefined,
-      sentiment: eventSentiment.value || undefined,
+      sentiment: eventSentiment.value ? [eventSentiment.value] : undefined,
       start: eventRange.value?.[0],
       end: eventRange.value?.[1],
       pageSize: 8,
@@ -491,9 +534,9 @@ function openEvent(item: NewsListItem): void {
   activeSection.value = 'news'
   newsKeyword.value = ''
   newsRange.value = null
-  newsTopic.value = ''
-  newsLevel.value = ''
-  newsSentiment.value = ''
+  newsTopics.value = []
+  newsLevels.value = []
+  newsSentiments.value = []
   newsPage.value = 1
   newsItems.value = []
   void loadNews()
@@ -555,6 +598,54 @@ onBeforeUnmount(() => {
 
     <el-tabs v-model="activeSection" class="news-center__tabs">
       <el-tab-pane label="新闻资讯" name="news">
+        <div class="news-layout">
+          <div class="news-filters__sentiment">
+            <span class="news-filters__label">全部情绪</span>
+            <div class="news-filters__chips news-filters__chips--vertical">
+              <button
+                v-for="opt in SENTIMENT_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="news-chip"
+                :class="{ 'is-active': newsSentiments.includes(opt.value) }"
+                @click="toggleNewsFilter('sentiments', opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+          <div class="news-layout__main">
+          <div class="news-filters__row news-filters__row--topics">
+            <span class="news-filters__label">全部主题</span>
+            <div class="news-filters__chips">
+              <button
+                v-for="opt in TOPIC_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="news-chip"
+                :class="{ 'is-active': newsTopics.includes(opt.value) }"
+                @click="toggleNewsFilter('topics', opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+          <div class="news-filters__row">
+            <span class="news-filters__label">全部层级</span>
+            <div class="news-filters__chips">
+              <button
+                v-for="opt in LEVEL_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="news-chip"
+                :class="{ 'is-active': newsLevels.includes(opt.value) }"
+                @click="toggleNewsFilter('levels', opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
         <div class="news-toolbar">
           <el-input
             v-model="newsKeyword"
@@ -571,48 +662,6 @@ onBeforeUnmount(() => {
             end-placeholder="结束日期"
             class="news-toolbar__range"
           />
-          <el-select
-            v-model="newsTopic"
-            placeholder="全部主题"
-            clearable
-            class="news-toolbar__filter"
-            @change="searchNews"
-          >
-            <el-option
-              v-for="opt in TOPIC_OPTIONS"
-              :key="opt.value"
-              :value="opt.value"
-              :label="opt.label"
-            />
-          </el-select>
-          <el-select
-            v-model="newsLevel"
-            placeholder="全部层级"
-            clearable
-            class="news-toolbar__filter"
-            @change="searchNews"
-          >
-            <el-option
-              v-for="opt in LEVEL_OPTIONS"
-              :key="opt.value"
-              :value="opt.value"
-              :label="opt.label"
-            />
-          </el-select>
-          <el-select
-            v-model="newsSentiment"
-            placeholder="全部情绪"
-            clearable
-            class="news-toolbar__filter"
-            @change="searchNews"
-          >
-            <el-option
-              v-for="opt in SENTIMENT_OPTIONS"
-              :key="opt.value"
-              :value="opt.value"
-              :label="opt.label"
-            />
-          </el-select>
           <el-button type="primary" @click="searchNews">查询</el-button>
           <el-button @click="resetNews">重置</el-button>
           <span v-if="metaSummary && !isIndexing" class="news-toolbar__stats">{{ metaSummary }}</span>
@@ -757,6 +806,8 @@ onBeforeUnmount(() => {
             </template>
             <el-empty v-else description="选择左侧新闻查看正文" :image-size="100" />
           </section>
+        </div>
+          </div>
         </div>
       </el-tab-pane>
 
@@ -929,22 +980,77 @@ onBeforeUnmount(() => {
                     v-for="item in relatedNews"
                     :key="item.id"
                     class="related-news__item"
-                    @click="activeSection = 'news'; newsKeyword = ''; newsTopic = ''; newsLevel = ''; newsSentiment = ''; newsPage = 1; newsRange = null; newsItems = []; loadNews(); void selectNews(item)"
+                    :class="{ 'is-expanded': expandedRelatedId === item.id }"
                   >
-                    <span class="related-news__meta">
-                      {{ item.date ?? '' }}
-                      <el-tag
-                        v-if="item.sentiment && SENTIMENT_TYPE[item.sentiment]"
-                        :type="SENTIMENT_TYPE[item.sentiment]"
-                        size="small"
-                        effect="light"
-                        round
-                        style="margin-left: 4px"
-                      >
-                        {{ SENTIMENT_OPTIONS.find((o) => o.value === item.sentiment)?.label ?? item.sentiment }}
-                      </el-tag>
-                    </span>
-                    <span class="related-news__title-text">{{ item.title }}</span>
+                    <button
+                      type="button"
+                      class="related-news__head"
+                      @click="toggleRelatedNews(item)"
+                    >
+                      <span class="related-news__meta">
+                        {{ item.date ?? '' }}
+                        <el-tag
+                          v-if="item.sentiment && SENTIMENT_TYPE[item.sentiment]"
+                          :type="SENTIMENT_TYPE[item.sentiment]"
+                          size="small"
+                          effect="light"
+                          round
+                          style="margin-left: 4px"
+                        >
+                          {{ SENTIMENT_OPTIONS.find((o) => o.value === item.sentiment)?.label ?? item.sentiment }}
+                        </el-tag>
+                      </span>
+                      <span class="related-news__title-text">{{ item.title }}</span>
+                      <span class="related-news__chev" aria-hidden="true"></span>
+                    </button>
+                    <div v-if="expandedRelatedId === item.id" class="related-news__expand">
+                      <div v-if="relatedNewsDetailLoading[item.id]" class="related-news__loading">
+                        正在加载新闻正文…
+                      </div>
+                      <template v-else-if="relatedNewsDetail[item.id]">
+                        <div class="related-news__expand-meta">
+                          <span>{{ relatedNewsDetail[item.id].date ?? '日期未知' }}</span>
+                          <span v-if="relatedNewsDetail[item.id].source">来源：{{ relatedNewsDetail[item.id].source }}</span>
+                          <span v-if="relatedNewsDetail[item.id].market_level">
+                            层级：{{ LEVEL_LABEL[relatedNewsDetail[item.id].market_level!] ?? relatedNewsDetail[item.id].market_level }}
+                          </span>
+                        </div>
+                        <div v-if="relatedNewsDetail[item.id].sentiment || relatedNewsDetail[item.id].topics.length" class="related-news__expand-tags">
+                          <el-tag
+                            v-if="relatedNewsDetail[item.id].sentiment && SENTIMENT_TYPE[relatedNewsDetail[item.id].sentiment!]"
+                            :type="SENTIMENT_TYPE[relatedNewsDetail[item.id].sentiment!]"
+                            effect="light"
+                            round
+                          >
+                            {{ SENTIMENT_OPTIONS.find((o) => o.value === relatedNewsDetail[item.id]!.sentiment)?.label ?? relatedNewsDetail[item.id]!.sentiment }}
+                          </el-tag>
+                          <el-tag
+                            v-for="topic in relatedNewsDetail[item.id].topics"
+                            :key="topic"
+                            effect="plain"
+                            round
+                          >
+                            {{ TOPIC_LABEL[topic] ?? topic }}
+                          </el-tag>
+                        </div>
+                        <div v-if="relatedNewsDetail[item.id].stocks.length" class="related-news__expand-stocks">
+                          <el-tag
+                            v-for="code in relatedNewsDetail[item.id].stocks"
+                            :key="code"
+                            size="small"
+                            type="info"
+                            effect="plain"
+                          >
+                            {{ code }}
+                          </el-tag>
+                        </div>
+                        <div class="related-news__expand-content">{{ relatedNewsDetail[item.id].content }}</div>
+                        <button type="button" class="related-news__collapse" @click="toggleRelatedNews(item)">
+                          收起
+                        </button>
+                      </template>
+                      <div v-else class="related-news__loading">新闻正文加载失败</div>
+                    </div>
                   </li>
                 </ul>
               </div>
@@ -1222,8 +1328,105 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
 }
 
-.news-toolbar__filter {
-  width: 130px;
+/* 嵌入 news-layout 内部的工具栏：去掉外边距，补齐内边距与分隔线 */
+.news-layout .news-toolbar {
+  padding: 10px 14px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* news-layout 内部的提示条对齐内边距 */
+.news-layout .news-center__alert {
+  margin: 0;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+}
+
+/* 整体布局：左侧情绪纵列通高，右侧主题/层级/工具栏/内容依次排布 */
+.news-layout {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-2);
+  overflow: hidden;
+}
+
+.news-layout__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.news-filters__sentiment {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-right: 1px solid var(--border);
+}
+
+.news-filters__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.news-filters__row--topics {
+  border-bottom: 1px solid var(--border);
+}
+
+.news-filters__label {
+  flex: 0 0 auto;
+  min-width: 58px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.news-filters__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.news-filters__chips--vertical {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.news-chip {
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.news-chip:hover {
+  border-color: var(--select-border);
+  color: var(--select-text);
+}
+
+.news-chip.is-active {
+  background: var(--select-bg);
+  border-color: var(--select-border);
+  color: var(--select-text);
+  font-weight: 600;
 }
 
 .news-body {
@@ -1231,6 +1434,7 @@ onBeforeUnmount(() => {
   gap: 16px;
   align-items: stretch;
   min-height: 560px;
+  padding: 16px;
 }
 
 .news-list {
@@ -1492,9 +1696,8 @@ onBeforeUnmount(() => {
 }
 
 .related-news__item {
-  cursor: pointer;
-  padding: 10px 12px;
   border-radius: 6px;
+  overflow: hidden;
   transition: background-color 0.15s;
 }
 
@@ -1502,11 +1705,27 @@ onBeforeUnmount(() => {
   background-color: var(--bg-hover);
 }
 
+.related-news__item.is-expanded {
+  background-color: var(--bg-panel);
+}
+
+.related-news__head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
 .related-news__meta {
   display: block;
   font-size: 13px;
   color: var(--text-muted);
-  margin-bottom: 3px;
 }
 
 .related-news__title-text {
@@ -1517,6 +1736,82 @@ onBeforeUnmount(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  padding-right: 20px;
+}
+
+.related-news__chev {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: translateY(-70%) rotate(45deg);
+  transition: transform 0.2s;
+  pointer-events: none;
+}
+
+.related-news__head {
+  position: relative;
+}
+
+.related-news__item.is-expanded .related-news__chev {
+  transform: translateY(-30%) rotate(-135deg);
+}
+
+.related-news__expand {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel-2);
+}
+
+.related-news__expand-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.related-news__expand-tags,
+.related-news__expand-stocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.related-news__expand-content {
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.related-news__collapse {
+  margin-top: 12px;
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.related-news__collapse:hover {
+  border-color: var(--select-border);
+  color: var(--select-text);
+}
+
+.related-news__loading {
+  font-size: 13px;
+  color: var(--text-muted);
+  padding: 8px 0;
 }
 
 .sentiment-topics {

@@ -287,11 +287,19 @@ class NewsIndexRepository:
             conditions.append(f"({' OR '.join(topic_terms)})")
             params.extend(f"%{t}%" for t in topics)
         if level:
-            conditions.append("market_level = ?")
-            params.append(level)
+            levels = [value.strip() for value in level.split(",") if value.strip()]
+            if levels:
+                conditions.append(
+                    f"market_level IN ({', '.join('?' for _ in levels)})"
+                )
+                params.extend(levels)
         if sentiment:
-            conditions.append("sentiment = ?")
-            params.append(sentiment)
+            sentiments = [value.strip() for value in sentiment.split(",") if value.strip()]
+            if sentiments:
+                conditions.append(
+                    f"sentiment IN ({', '.join('?' for _ in sentiments)})"
+                )
+                params.extend(sentiments)
         where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
 
         with self._connect() as connection:

@@ -1285,7 +1285,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 10px;
   font-size: 13px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .news-item__stocks {
@@ -1327,7 +1327,7 @@ onBeforeUnmount(() => {
   gap: 16px;
   margin-bottom: 12px;
   font-size: 13px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .news-detail__stocks {
@@ -1345,11 +1345,103 @@ onBeforeUnmount(() => {
 }
 
 .news-detail__content {
-  font-size: 14px;
+  margin-top: 4px;
+  font-size: 15px;
   line-height: 1.9;
   color: var(--text-primary);
+  max-width: 74ch;
+}
+
+.news-detail__content p {
+  margin: 0 0 12px;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.news-detail__content :deep(strong),
+.news-detail__abstract :deep(strong) {
+  font-weight: 600;
+}
+
+.news-detail__abstract {
+  margin: 4px 0 18px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--select-border);
+  background: var(--bg-panel-2);
+  border-radius: 0 6px 6px 0;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--text-primary);
+}
+
+.news-detail__tables {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.news-table {
+  margin: 0;
+}
+
+.news-table__caption {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.news-table table {
+  width: 100%;
+  max-width: 560px;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.news-table th,
+.news-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.news-table th {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.news-table th.num,
+.news-table td.num {
+  text-align: right;
+}
+
+.news-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.news-detail__related {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.news-detail__related-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.news-detail__related-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-right: 4px;
 }
 
 .news-detail__markdown {

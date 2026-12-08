@@ -45,7 +45,6 @@ function selectTab(key: MonitorView): void {
         @click="selectTab(tab.key)"
       >
         <span class="monitor-tab__label">{{ tab.label }}</span>
-        <span class="monitor-tab__hint">{{ tab.hint }}</span>
       </button>
     </nav>
 

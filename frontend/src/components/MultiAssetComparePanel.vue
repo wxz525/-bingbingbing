@@ -228,8 +228,9 @@ const stats = computed(() => {
 }
 
 .asset-chip:hover {
-  border-color: var(--border-strong);
-  color: var(--text-primary);
+  border-color: var(--hover-border);
+  color: var(--hover-text);
+  background: var(--hover-bg);
 }
 
 .asset-chip--active {

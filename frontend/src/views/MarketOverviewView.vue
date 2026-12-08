@@ -838,8 +838,8 @@ function macroFactText(event: CalendarEvent): string {
 }
 
 .markets-row:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  background: var(--hover-bg);
+  color: var(--hover-text);
 }
 
 .markets-row--active {
@@ -931,8 +931,9 @@ function macroFactText(event: CalendarEvent): string {
 }
 
 .chip:hover {
-  color: var(--text-primary);
-  border-color: var(--border-strong);
+  color: var(--hover-text);
+  border-color: var(--hover-border);
+  background: var(--hover-bg);
 }
 
 .chip--active {
@@ -1138,7 +1139,7 @@ function macroFactText(event: CalendarEvent): string {
 }
 
 .assets-table__row:hover {
-  background: var(--bg-hover);
+  background: var(--hover-bg);
 }
 
 .assets-table td {

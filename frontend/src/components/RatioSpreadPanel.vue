@@ -883,8 +883,9 @@ onBeforeUnmount(() => {
 }
 
 .filter-chip:hover {
-  color: var(--syn-text);
-  border-color: var(--syn-highlight);
+  color: var(--hover-text);
+  border-color: var(--hover-border);
+  background: var(--hover-bg);
 }
 
 .filter-chip--active {

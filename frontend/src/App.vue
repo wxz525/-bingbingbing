@@ -254,8 +254,8 @@ function openCorrelation(): void {
 }
 
 .app-nav__item:hover {
-  color: var(--text-primary);
-  background: var(--bg-panel-2);
+  color: var(--hover-text);
+  background: var(--hover-bg);
 }
 
 .app-nav__item--active {

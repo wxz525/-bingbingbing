@@ -1290,8 +1290,9 @@ onBeforeUnmount(() => {
 }
 
 .news-chip:hover {
-  border-color: var(--select-border);
-  color: var(--select-text);
+  border-color: var(--hover-border);
+  color: var(--hover-text);
+  background: var(--hover-bg);
 }
 
 .news-chip.is-active {

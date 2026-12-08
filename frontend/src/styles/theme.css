@@ -72,11 +72,17 @@
   --corr-mid: #e8e8e8;
   --corr-pos-soft: #eae2fb;
 
-  /* 统一选中态：低饱和浅紫 / 浅青，避免蓝色 */
-  --select-bg: #f1eafd;
-  --select-border: #8655e8;
-  --select-text: #5f2fc4;
-  --select-ring: rgba(134, 85, 232, 0.16);
+  /* 统一选中态：暖金色系，匹配万惠 logo 米色 */
+  --select-bg: #fdf4d8;
+  --select-border: #b8860b;
+  --select-text: #8a5a00;
+  --select-ring: rgba(184, 134, 11, 0.20);
+
+  /* 统一 hover 态：金色背景 wash + 金色边框，确保不透明 */
+  --hover-bg: rgba(184, 134, 11, 0.12);
+  --hover-bg-solid: #fbf2d4;
+  --hover-border: #b8860b;
+  --hover-text: #8a5a00;
   --select-teal-bg: #e2f3f3;
   --select-teal-border: #008f95;
   --select-teal-text: #006f74;
@@ -165,10 +171,15 @@
   --corr-mid: #4d4d4d;
   --corr-pos-soft: rgba(170, 133, 255, 0.18);
 
-  --select-bg: rgba(170, 133, 255, 0.18);
-  --select-border: #aa85ff;
-  --select-text: #cbb3ff;
-  --select-ring: rgba(170, 133, 255, 0.22);
+  --select-bg: rgba(255, 209, 102, 0.18);
+  --select-border: #ffd166;
+  --select-text: #ffe8a8;
+  --select-ring: rgba(255, 209, 102, 0.28);
+
+  --hover-bg: rgba(255, 209, 102, 0.16);
+  --hover-bg-solid: rgba(255, 209, 102, 0.24);
+  --hover-border: #ffd166;
+  --hover-text: #ffe8a8;
   --select-teal-bg: rgba(0, 229, 195, 0.14);
   --select-teal-border: #00e5c3;
   --select-teal-text: #7dffe8;
@@ -403,10 +414,70 @@ select:focus-visible {
   font-size: var(--fs-small);
 }
 
-.el-button--primary {
+/* ---------- 所有按钮：hover/active 均使用金色，避免透明 ---------- */
+/* Primary 实心：默认金色，hover 更深 */
+.el-button--primary:not(.is-plain) {
+  background-color: var(--select-border) !important;
+  border-color: var(--select-border) !important;
+  color: var(--on-accent) !important;
   --el-button-text-color: var(--on-accent);
   --el-button-hover-text-color: var(--on-accent);
   --el-button-active-text-color: var(--on-accent);
+}
+.el-button--primary:not(.is-plain):hover {
+  background-color: var(--hover-border) !important;
+  border-color: var(--hover-border) !important;
+  color: var(--on-accent) !important;
+}
+.el-button--primary:not(.is-plain):active {
+  background-color: var(--hover-border) !important;
+  border-color: var(--hover-border) !important;
+  color: var(--on-accent) !important;
+}
+
+/* Primary plain：默认浅金边，hover 变实心金 */
+.el-button--primary.is-plain {
+  --el-button-bg-color: var(--select-bg);
+  --el-button-border-color: var(--select-border);
+  --el-button-text-color: var(--select-text);
+  --el-button-hover-bg-color: var(--hover-border);
+  --el-button-hover-border-color: var(--hover-border);
+  --el-button-hover-text-color: var(--on-accent);
+  --el-button-active-bg-color: var(--hover-border);
+  --el-button-active-border-color: var(--hover-border);
+  --el-button-active-text-color: var(--on-accent);
+}
+
+/* Default / 非 primary 按钮：hover 给金色 wash + 金色文字边框 */
+.el-button:not(.el-button--primary):not(.el-button--success):not(.el-button--warning):not(.el-button--danger):not(.el-button--info) {
+  --el-button-hover-bg-color: var(--hover-bg);
+  --el-button-hover-border-color: var(--hover-border);
+  --el-button-hover-text-color: var(--hover-text);
+  --el-button-active-bg-color: var(--hover-bg);
+  --el-button-active-border-color: var(--hover-border);
+  --el-button-active-text-color: var(--hover-text);
+}
+
+/* Success / Warning / Danger / Info 也各自有实色 hover（保留 Element Plus 自身 dark-2） */
+
+/* ---------- el-radio-button 选中态：实心金底黑字 ---------- */
+.el-radio-group {
+  --el-radio-button-bg-color: var(--bg-panel-2);
+  --el-radio-button-border-color: var(--border);
+  --el-radio-button-hover-bg-color: var(--hover-bg);
+  --el-radio-button-hover-border-color: var(--hover-border);
+  --el-radio-button-hover-text-color: var(--hover-text);
+  --el-radio-button-checked-bg-color: var(--select-border);
+  --el-radio-button-checked-border-color: var(--select-border);
+  --el-radio-button-checked-text-color: var(--on-accent);
+  --el-radio-button-checked-hover-bg-color: var(--hover-border);
+  --el-radio-button-checked-hover-border-color: var(--hover-border);
+  --el-radio-button-checked-hover-text-color: var(--on-accent);
+}
+/* 强制覆盖 Element Plus 硬编码的白色文字 */
+.el-radio-button.is-active .el-radio-button__inner,
+.el-radio-button__inner.is-active {
+  color: var(--on-accent) !important;
 }
 
 .el-input__wrapper,

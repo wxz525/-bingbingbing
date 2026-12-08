@@ -7,9 +7,14 @@ const props = withDefaults(
     points: Point[]
     assetName?: string
     rangeLabel?: string
+    field?: string
   }>(),
-  { assetName: '', rangeLabel: '' },
+  { assetName: '', rangeLabel: '', field: 'close' },
 )
+
+const inverted = computed(() => props.field === 'yield')
+const positiveSideLabel = computed(() => (inverted.value ? '下跌' : '上涨'))
+const negativeSideLabel = computed(() => (inverted.value ? '上涨' : '下跌'))
 
 const WIDTH = 720
 const HEIGHT = 360
@@ -83,7 +88,7 @@ const latestTrend = computed(() => {
   if (!latest || median === null) {
     return ''
   }
-  return `${latest.changePct >= 0 ? '上涨' : '下跌'} · ${latest.volatility >= median ? '高波动' : '低波动'}`
+  return `${latest.changePct >= 0 ? positiveSideLabel.value : negativeSideLabel.value} · ${latest.volatility >= median ? '高波动' : '低波动'}`
 })
 
 const rangeText = computed(() => {
@@ -99,6 +104,9 @@ const rangeText = computed(() => {
         <h3 class="quadrant-panel__title">历史状态象限</h3>
         <p class="quadrant-panel__hint">
           横轴为滚动 40 日区间涨跌，纵轴为 40 日年化波动率；仅描述历史行情分布，不代表市场状态模型预测。
+          <span v-if="inverted" class="quadrant-panel__note">
+            该标的为收益率类，已按债券价格方向标注：收益率下行记为上涨，收益率上行记为下跌。
+          </span>
         </p>
       </div>
       <div class="quadrant-panel__meta">
@@ -122,37 +130,37 @@ const rangeText = computed(() => {
         :y="quadrant.top"
         :width="quadrant.right - quadrant.zeroX"
         :height="quadrant.medianY - quadrant.top"
-        class="quadrant__zone quadrant__zone--up-high"
+        :class="['quadrant__zone', inverted ? 'quadrant__zone--down-high' : 'quadrant__zone--up-high']"
       />
       <rect
         :x="quadrant.left"
         :y="quadrant.top"
         :width="quadrant.zeroX - quadrant.left"
         :height="quadrant.medianY - quadrant.top"
-        class="quadrant__zone quadrant__zone--down-high"
+        :class="['quadrant__zone', inverted ? 'quadrant__zone--up-high' : 'quadrant__zone--down-high']"
       />
       <rect
         :x="quadrant.zeroX"
         :y="quadrant.medianY"
         :width="quadrant.right - quadrant.zeroX"
         :height="quadrant.bottom - quadrant.medianY"
-        class="quadrant__zone quadrant__zone--up-low"
+        :class="['quadrant__zone', inverted ? 'quadrant__zone--down-low' : 'quadrant__zone--up-low']"
       />
       <rect
         :x="quadrant.left"
         :y="quadrant.medianY"
         :width="quadrant.zeroX - quadrant.left"
         :height="quadrant.bottom - quadrant.medianY"
-        class="quadrant__zone quadrant__zone--down-low"
+        :class="['quadrant__zone', inverted ? 'quadrant__zone--up-low' : 'quadrant__zone--down-low']"
       />
 
       <line :x1="quadrant.zeroX" :x2="quadrant.zeroX" :y1="quadrant.top" :y2="quadrant.bottom" class="quadrant__axis" />
       <line :x1="quadrant.left" :x2="quadrant.right" :y1="quadrant.medianY" :y2="quadrant.medianY" class="quadrant__axis quadrant__axis--dashed" />
 
-      <text :x="quadrant.right - 8" :y="quadrant.top + 18" class="quadrant__zone-label" text-anchor="end">上涨 · 高波动</text>
-      <text :x="quadrant.right - 8" :y="quadrant.bottom - 8" class="quadrant__zone-label" text-anchor="end">上涨 · 低波动</text>
-      <text :x="quadrant.left + 8" :y="quadrant.top + 18" class="quadrant__zone-label">下跌 · 高波动</text>
-      <text :x="quadrant.left + 8" :y="quadrant.bottom - 8" class="quadrant__zone-label">下跌 · 低波动</text>
+      <text :x="quadrant.right - 8" :y="quadrant.top + 18" class="quadrant__zone-label" text-anchor="end">{{ positiveSideLabel }} · 高波动</text>
+      <text :x="quadrant.right - 8" :y="quadrant.bottom - 8" class="quadrant__zone-label" text-anchor="end">{{ positiveSideLabel }} · 低波动</text>
+      <text :x="quadrant.left + 8" :y="quadrant.top + 18" class="quadrant__zone-label">{{ negativeSideLabel }} · 高波动</text>
+      <text :x="quadrant.left + 8" :y="quadrant.bottom - 8" class="quadrant__zone-label">{{ negativeSideLabel }} · 低波动</text>
 
       <path :d="quadrant.path" class="quadrant__path" />
       <circle
@@ -197,7 +205,7 @@ const rangeText = computed(() => {
         {{ tick.text }}
       </text>
       <text :x="quadrant.right" :y="HEIGHT - 8" class="quadrant__axis-name" text-anchor="end">
-        横轴：滚动 40 日区间涨跌 / 纵轴：年化波动率
+        横轴：滚动 40 日区间涨跌{{ inverted ? '（按价格方向）' : '' }} / 纵轴：年化波动率
       </text>
     </svg>
   </section>
@@ -234,6 +242,12 @@ const rangeText = computed(() => {
   font-size: var(--fs-aux);
   line-height: 1.6;
   color: var(--text-muted);
+}
+
+.quadrant-panel__note {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-secondary);
 }
 
 .quadrant-panel__meta {

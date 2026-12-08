@@ -596,8 +596,9 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 }
 
 .corr-chip:hover {
-  border-color: var(--border-strong);
-  color: var(--text-primary);
+  border-color: var(--hover-border);
+  color: var(--hover-text);
+  background: var(--hover-bg);
 }
 
 .corr-chip--active {

@@ -1029,7 +1029,6 @@ const groups = computed(() => {
           基于真实历史价格序列的假设性配置研究，不构成投资建议。
         </p>
       </div>
-      <span class="portfolio__badge">历史模拟</span>
     </header>
 
     <div class="portfolio__tabs" role="tablist" aria-label="投资组合二级栏目">
@@ -1772,16 +1771,6 @@ const groups = computed(() => {
   max-width: 720px;
   font-size: var(--fs-body);
   color: var(--text-secondary);
-}
-
-.portfolio__badge {
-  padding: 6px 14px;
-  border: 1px solid var(--gold);
-  border-radius: 999px;
-  color: var(--gold);
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 .portfolio__tabs {

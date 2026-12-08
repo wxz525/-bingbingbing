@@ -515,11 +515,8 @@ function macroFactText(event: CalendarEvent): string {
     </div>
 
     <div class="overview__shell">
-      <!-- 左侧：MARKETS 资产导航 -->
+      <!-- 左侧：资产导航 -->
       <aside class="markets-nav">
-        <div class="markets-nav__head">
-          <span class="markets-nav__title">MARKETS</span>
-        </div>
         <div class="markets-nav__search">
           <input
             v-model="navQuery"
@@ -776,18 +773,6 @@ function macroFactText(event: CalendarEvent): string {
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--bg-panel);
-}
-
-.markets-nav__head {
-  padding: 14px 16px 10px;
-  border-bottom: 1px solid var(--border);
-}
-
-.markets-nav__title {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: var(--text-muted);
 }
 
 .markets-nav__search {

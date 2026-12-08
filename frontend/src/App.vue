@@ -72,7 +72,7 @@ function openCorrelation(): void {
     <header class="app-bar">
       <div class="app-bar__inner">
         <button type="button" class="brand" aria-label="万惠 WANHUI 首页" @click="go('overview')">
-          <img class="brand__logo" :src="logoUrl" alt="" width="42" height="38" />
+          <img class="brand__logo" :src="logoUrl" alt="" width="56" height="50" />
           <span class="brand__text">
             <span class="brand__name">万惠</span>
             <span class="brand__en">WANHUI</span>
@@ -94,7 +94,6 @@ function openCorrelation(): void {
         </nav>
 
         <div class="app-bar__actions">
-          <span class="app-bar__note">日频历史数据</span>
           <button
             type="button"
             class="theme-toggle"
@@ -202,8 +201,8 @@ function openCorrelation(): void {
 }
 
 .brand__logo {
-  width: 42px;
-  height: 38px;
+  width: 56px;
+  height: 50px;
   object-fit: contain;
   flex: 0 0 auto;
 }
@@ -283,12 +282,6 @@ function openCorrelation(): void {
   gap: 16px;
 }
 
-.app-bar__note {
-  font-size: var(--fs-aux);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
 .theme-toggle {
   display: inline-flex;
   align-items: center;
@@ -326,10 +319,6 @@ function openCorrelation(): void {
     flex-wrap: wrap;
     padding-top: 12px;
     padding-bottom: 12px;
-  }
-
-  .app-bar__note {
-    display: none;
   }
 }
 

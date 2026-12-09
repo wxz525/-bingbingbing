@@ -28,6 +28,13 @@ def app(tmp_path, monkeypatch):
     from app.indicator_repository import IndicatorRepository
     from app.twitter_repository import TwitterRepository
     from app.wechat_repository import WechatRepository
+    from app.scripts.import_market import import_market
+    from test_market_import import write_market_fixture
+
+    market_data_dir = tmp_path / "market_csv"
+    write_market_fixture(market_data_dir)
+    market_db = tmp_path / "market.db"
+    import_market(market_db, market_data_dir)
 
     futures_db = tmp_path / "futures.db"
     futures_repo = FuturesTurnoverRepository(futures_db)
@@ -90,7 +97,7 @@ def app(tmp_path, monkeypatch):
     )
 
     settings = SimpleNamespace(
-        market_data_path=tmp_path / "market",
+        market_db_path=market_db,
         news_csv_path=tmp_path / "news" / "news.csv",
         news_index_path=tmp_path / "news" / "news.db",
         summary_data_path=tmp_path / "summaries",

@@ -1,82 +1,155 @@
-import csv
+import sqlite3
 from pathlib import Path
 
-MAPPING_FILE_NAME = "代码对照.csv"
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS asset_meta (
+    name             TEXT PRIMARY KEY,
+    category         TEXT NOT NULL,
+    field_type       TEXT NOT NULL,
+    trading_calendar TEXT,
+    start_date       TEXT,
+    end_date         TEXT,
+    row_count        INTEGER,
+    status           TEXT NOT NULL DEFAULT 'ok',
+    remark           TEXT
+);
+
+CREATE TABLE IF NOT EXISTS wind_code_mapping (
+    name      TEXT PRIMARY KEY,
+    wind_code TEXT,
+    FOREIGN KEY (name) REFERENCES asset_meta(name)
+);
+
+CREATE TABLE IF NOT EXISTS market_series (
+    asset_name TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    value      REAL NOT NULL,
+    field_type TEXT NOT NULL,
+    PRIMARY KEY (asset_name, trade_date),
+    FOREIGN KEY (asset_name) REFERENCES asset_meta(name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_market_series_date ON market_series(trade_date);
+
+CREATE TABLE IF NOT EXISTS import_log (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_file    TEXT NOT NULL,
+    file_hash      TEXT NOT NULL,
+    raw_count      INTEGER NOT NULL DEFAULT 0,
+    valid_count    INTEGER NOT NULL DEFAULT 0,
+    imported_count INTEGER NOT NULL DEFAULT 0,
+    skipped_count  INTEGER NOT NULL DEFAULT 0,
+    started_at     TEXT,
+    finished_at    TEXT,
+    status         TEXT NOT NULL DEFAULT 'success'
+);
+"""
 
 
 class MarketDataRepository:
-    """从本地行情目录读取资产元数据与时间序列（只读，带内存缓存）。"""
+    """从 SQLite 数据库读取资产元数据与时间序列（只读）。"""
 
-    def __init__(self, data_dir: Path) -> None:
-        self._data_dir = Path(data_dir)
-        self._series_cache: dict[str, tuple[float, list[tuple[str, float]]]] = {}
+    def __init__(self, db_path: Path) -> None:
+        self._db_path = Path(db_path)
 
     @property
-    def data_dir(self) -> Path:
-        return self._data_dir
+    def db_path(self) -> Path:
+        return self._db_path
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    def init_schema(self) -> None:
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.executescript(SCHEMA_SQL)
 
     def list_assets(self) -> list[dict[str, object]]:
-        mapping_path = self._data_dir / MAPPING_FILE_NAME
-        if not mapping_path.exists():
+        if not self._db_path.exists():
             return []
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT m.name, m.category, m.field_type AS field,
+                       m.start_date, m.end_date, m.row_count, w.wind_code
+                FROM asset_meta m
+                LEFT JOIN wind_code_mapping w ON w.name = m.name
+                WHERE m.status = 'ok'
+                ORDER BY m.name
+                """
+            ).fetchall()
 
         assets: list[dict[str, object]] = []
-        with mapping_path.open("r", encoding="utf-8-sig", newline="") as handle:
-            for row in csv.DictReader(handle):
-                name = (row.get("名称") or "").strip()
-                if not name or (row.get("状态") or "").strip() != "ok":
-                    continue
-                series_path = self._data_dir / f"{name}.csv"
-                if not series_path.exists():
-                    continue
-                field = (row.get("字段") or "").strip() or "close"
-                points = self._read_points(series_path, name)
-                if not points:
-                    continue
-                assets.append(
-                    {
-                        "name": name,
-                        "category": (row.get("大类") or "").strip() or "其他",
-                        "wind_code": (row.get("Wind代码") or "").strip() or None,
-                        "field": field,
-                        "start_date": points[0][0],
-                        "end_date": points[-1][0],
-                        "row_count": len(points),
-                    }
-                )
+        for row in rows:
+            item = dict(row)
+            if not item.get("wind_code"):
+                item["wind_code"] = None
+            assets.append(item)
         return assets
 
     def get_series(self, name: str) -> list[tuple[str, float]] | None:
-        series_path = self._data_dir / f"{name}.csv"
-        if not series_path.exists():
+        if not self._db_path.exists():
             return None
-        return self._read_points(series_path, name)
+        with self._connect() as conn:
+            asset = conn.execute(
+                "SELECT 1 FROM asset_meta WHERE name = ? AND status = 'ok'", (name,)
+            ).fetchone()
+            if asset is None:
+                return None
+            rows = conn.execute(
+                "SELECT trade_date, value FROM market_series WHERE asset_name = ? ORDER BY trade_date",
+                (name,),
+            ).fetchall()
+        return [(row["trade_date"], row["value"]) for row in rows]
 
-    def _read_points(self, path: Path, cache_key: str) -> list[tuple[str, float]]:
-        mtime = path.stat().st_mtime
-        cached = self._series_cache.get(cache_key)
-        if cached and cached[0] == mtime:
-            return cached[1]
+    def count(self) -> int:
+        if not self._db_path.exists():
+            return 0
+        with self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) AS c FROM market_series").fetchone()
+        return int(row["c"])
 
-        raw: list[tuple[str, float]] = []
-        with path.open("r", encoding="utf-8-sig", newline="") as handle:
-            reader = csv.reader(handle)
-            header = next(reader, None)
-            if not header or len(header) < 2:
-                return []
-            for row in reader:
-                if len(row) < 2:
-                    continue
-                date_text = row[0].strip()
-                value_text = row[1].strip()
-                if not date_text or not value_text:
-                    continue
-                try:
-                    value = float(value_text)
-                except ValueError:
-                    continue
-                raw.append((date_text, value))
-
-        raw.sort(key=lambda item: item[0])
-        self._series_cache[cache_key] = (mtime, raw)
-        return raw
+    def check_integrity(self) -> dict[str, int]:
+        result = {
+            "asset_count": 0,
+            "total_rows": 0,
+            "dup_series": 0,
+            "null_value": 0,
+            "orphan_series": 0,
+        }
+        if not self._db_path.exists():
+            return result
+        with self._connect() as conn:
+            result["asset_count"] = int(
+                conn.execute("SELECT COUNT(*) FROM asset_meta WHERE status = 'ok'").fetchone()[0]
+            )
+            result["total_rows"] = int(
+                conn.execute("SELECT COUNT(*) FROM market_series").fetchone()[0]
+            )
+            result["dup_series"] = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM (
+                        SELECT asset_name, trade_date FROM market_series
+                        GROUP BY asset_name, trade_date HAVING COUNT(*) > 1
+                    )
+                    """
+                ).fetchone()[0]
+            )
+            result["null_value"] = int(
+                conn.execute("SELECT COUNT(*) FROM market_series WHERE value IS NULL").fetchone()[0]
+            )
+            result["orphan_series"] = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM market_series s
+                    LEFT JOIN asset_meta m ON m.name = s.asset_name
+                    WHERE m.name IS NULL
+                    """
+                ).fetchone()[0]
+            )
+        return result

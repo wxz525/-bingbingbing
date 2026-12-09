@@ -22,7 +22,7 @@ from app.wechat_service import WechatService
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    market_repository = MarketDataRepository(settings.market_data_path)
+    market_repository = MarketDataRepository(settings.market_db_path)
     news_repository = NewsIndexRepository(settings.news_csv_path, settings.news_index_path)
     summary_repository = SummaryRepository(settings.summary_data_path)
     futures_repository = FuturesTurnoverRepository(settings.futures_db_path)

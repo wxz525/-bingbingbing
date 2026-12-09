@@ -487,71 +487,81 @@ class NewsIndexRepository:
 
 
 class SummaryRepository:
-    """读取本地 Markdown 资金流摘要，列表索引带目录签名缓存，标签从 summaries_tags.json 加载。"""
+    """从 SQLite 数据库读取研报列表与详情（只读）。"""
 
-    def __init__(self, directory: Path) -> None:
-        self._directory = Path(directory)
-        self._items: list[dict[str, Any]] | None = None
-        self._signature: tuple[int, int, int] | None = None
+    _REPORTS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS research_reports (
+        report_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+        name          TEXT NOT NULL,
+        relative_path TEXT NOT NULL UNIQUE,
+        title         TEXT,
+        report_date   TEXT,
+        institution   TEXT,
+        content       TEXT NOT NULL,
+        content_hash  TEXT NOT NULL,
+        file_size     INTEGER,
+        encoding      TEXT,
+        topics        TEXT,
+        market_level  TEXT,
+        sentiment     TEXT,
+        imported_at   TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_reports_date ON research_reports(report_date);
+    CREATE INDEX IF NOT EXISTS idx_reports_name ON research_reports(name);
+    CREATE TABLE IF NOT EXISTS import_log (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_file    TEXT NOT NULL,
+        file_hash      TEXT NOT NULL,
+        raw_count      INTEGER NOT NULL DEFAULT 0,
+        valid_count    INTEGER NOT NULL DEFAULT 0,
+        imported_count INTEGER NOT NULL DEFAULT 0,
+        skipped_count  INTEGER NOT NULL DEFAULT 0,
+        started_at     TEXT,
+        finished_at    TEXT,
+        status         TEXT NOT NULL DEFAULT 'success'
+    );
+    """
 
-    def _load_tags(self) -> dict[str, dict[str, Any]]:
-        tag_file = self._directory / "summaries_tags.json"
-        if not tag_file.exists():
-            return {}
+    def __init__(self, db_path: Path) -> None:
+        self._db_path = Path(db_path)
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    def init_schema(self) -> None:
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.executescript(self._REPORTS_SCHEMA)
+
+    @staticmethod
+    def _parse_topics(value: Any) -> list[str]:
+        if not value:
+            return []
         try:
-            return json.loads(tag_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
+            parsed = json.loads(value)
+        except (json.JSONDecodeError, TypeError):
+            return []
+        return list(parsed) if isinstance(parsed, list) else []
 
     def _load(self) -> list[dict[str, Any]]:
-        if not self._directory.exists():
-            self._items = []
-            self._signature = None
-            return self._items
-        try:
-            stat = self._directory.stat()
-        except OSError:
-            return self._items or []
-        md_count = len(list(self._directory.glob("*.md")))
-        tag_mtime = 0
-        tag_file = self._directory / "summaries_tags.json"
-        if tag_file.exists():
-            try:
-                tag_mtime = tag_file.stat().st_mtime_ns
-            except OSError:
-                pass
-        signature = (stat.st_mtime_ns, md_count, tag_mtime)
-        if self._items is not None and signature == self._signature:
-            return self._items
-
-        tags = self._load_tags()
+        if not self._db_path.exists():
+            return []
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT name, report_date AS date, institution, title, topics, market_level, sentiment
+                FROM research_reports
+                ORDER BY report_date DESC, name DESC
+                """
+            ).fetchall()
         items: list[dict[str, Any]] = []
-        for path in self._directory.glob("*.md"):
-            match = _SUMMARY_NAME_PATTERN.match(path.stem)
-            if match:
-                date_text, rest = match.group(1), match.group(2)
-            else:
-                date_text, rest = None, path.stem
-            parts = rest.split("-", 1)
-            if len(parts) == 2:
-                institution, title = parts[0], parts[1]
-            else:
-                institution, title = None, rest
-            tag = tags.get(path.name, {})
-            items.append(
-                {
-                    "name": path.name,
-                    "date": date_text,
-                    "institution": institution,
-                    "title": title,
-                    "topics": list(tag.get("topics", [])),
-                    "market_level": tag.get("market_level"),
-                    "sentiment": tag.get("sentiment"),
-                }
-            )
-        items.sort(key=lambda item: (item["date"] or "", item["name"]), reverse=True)
-        self._items = items
-        self._signature = signature
+        for row in rows:
+            item = dict(row)
+            item["topics"] = self._parse_topics(item.get("topics"))
+            items.append(item)
         return items
 
     def list_summaries(
@@ -571,8 +581,8 @@ class SummaryRepository:
             items = [
                 item
                 for item in items
-                if text in item["title"].lower()
-                or text in (item["institution"] or "").lower()
+                if text in (item.get("title") or "").lower()
+                or text in (item.get("institution") or "").lower()
             ]
         if topics:
             items = [
@@ -617,12 +627,21 @@ class SummaryRepository:
         return result
 
     def get_summary(self, name: str) -> dict[str, Any] | None:
-        item = next((entry for entry in self._load() if entry["name"] == name), None)
-        if item is None:
+        if not self._db_path.exists():
             return None
-        path = self._directory / name
-        try:
-            content = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT name, report_date AS date, institution, title, topics, market_level, sentiment, content
+                FROM research_reports
+                WHERE name = ?
+                ORDER BY report_id
+                LIMIT 1
+                """,
+                (name,),
+            ).fetchone()
+        if row is None:
             return None
-        return {**item, "content": content}
+        item = dict(row)
+        item["topics"] = self._parse_topics(item.get("topics"))
+        return item

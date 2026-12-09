@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     wechat_db_path_override: str = Field(default="", alias="WECHAT_DB_PATH")
     futures_db_path_override: str = Field(default="", alias="FUTURES_DB_PATH")
     market_db_path_override: str = Field(default="", alias="MARKET_DB_PATH")
+    reports_db_path_override: str = Field(default="", alias="REPORTS_DB_PATH")
     ark_api_key: str = ""
     ark_base_url: str = "https://ark.cn-beijing.volces.com/api/v3"
     ark_model: str = ""
@@ -107,6 +108,10 @@ class Settings(BaseSettings):
     @property
     def market_db_path(self) -> Path:
         return self._resolve_db_path(self.market_db_path_override, "market")
+
+    @property
+    def reports_db_path(self) -> Path:
+        return self._resolve_db_path(self.reports_db_path_override, "reports")
 
     @field_validator("default_operator", "etl_system_operator")
     @classmethod

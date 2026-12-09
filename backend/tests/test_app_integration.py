@@ -96,11 +96,19 @@ def app(tmp_path, monkeypatch):
         ]
     )
 
+    from app.scripts.import_reports import import_reports
+    from test_reports_import import write_report
+
+    reports_data_dir = tmp_path / "reports"
+    write_report(reports_data_dir, "2024-05-01-机构A-标题一.md", "研报正文一")
+    reports_db = tmp_path / "reports.db"
+    import_reports(reports_db, reports_data_dir)
+
     settings = SimpleNamespace(
         market_db_path=market_db,
         news_csv_path=tmp_path / "news" / "news.csv",
         news_index_path=tmp_path / "news" / "news.db",
-        summary_data_path=tmp_path / "summaries",
+        reports_db_path=reports_db,
         futures_db_path=futures_db,
         indicator_db_path=indicator_db,
         calendar_db_path=calendar_db,

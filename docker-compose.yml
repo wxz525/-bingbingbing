@@ -124,6 +124,7 @@ services:
       WECHAT_DB_PATH: /app/cache/wechat.db
       FUTURES_DB_PATH: /app/cache/futures.db
       MARKET_DB_PATH: /app/cache/market.db
+      REPORTS_DB_PATH: /app/cache/reports.db
       ARK_API_KEY: ${ARK_API_KEY:-}
       ARK_BASE_URL: ${ARK_BASE_URL:-https://ark.cn-beijing.volces.com/api/v3}
       ARK_MODEL: ${ARK_MODEL:-}
@@ -167,8 +168,8 @@ services:
 
   # ---------------------------------------------------------------------------
   # 可选：SQLite 索引初始化（--profile init，可重复执行）。
-  # 把 data/ 下的 Excel/CSV 导入 backend 使用的 6 个索引库，否则
-  # 市场行情 / 指标 / 日历 / 公众号 / Twitter / 期货接口会返回 500（库内无表）。
+  # 把 data/ 下的 Excel/CSV/Markdown 导入 backend 使用的 7 个索引库，否则
+  # 市场行情 / 指标 / 日历 / 公众号 / Twitter / 期货 / 研报接口会返回空或 500（库内无表）。
   # ---------------------------------------------------------------------------
   data-init:
     profiles: ["init"]
@@ -183,6 +184,7 @@ services:
       WECHAT_DB_PATH: /app/cache/wechat.db
       FUTURES_DB_PATH: /app/cache/futures.db
       MARKET_DB_PATH: /app/cache/market.db
+      REPORTS_DB_PATH: /app/cache/reports.db
     volumes:
       - ${DATA_HOST_DIR:-../data}:/app/data:ro
       - backend_cache:/app/cache

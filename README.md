@@ -23,7 +23,7 @@
 另外两点运行时事实，编排时已据此设计：
 
 1. **FastAPI 运行时不查询 MySQL**：行情/资讯/指标等数据来自本地 `data/` 目录（CSV/XLSX）与 SQLite 索引缓存，`backend/app/database.py` 目前未被任何接口调用。后端仍要求 `MYSQL_USER` / `MYSQL_PASSWORD`（配置校验必填），因此 compose 会注入这两个变量，但未让 backend 依赖 MySQL 健康状态。
-2. **`data/` 只读挂载**：容器内 `DATA_DIR=/app/data` 只读，六个 SQLite 索引（市场行情、指标、日历、公众号、Twitter、期货）统一改写到命名卷 `backend_cache`（`/app/cache`），不污染原始数据目录。
+2. **`data/` 只读挂载**：容器内 `DATA_DIR=/app/data` 只读，七个 SQLite 索引（市场行情、研报、指标、日历、公众号、Twitter、期货）统一改写到命名卷 `backend_cache`（`/app/cache`），不污染原始数据目录。
 3. **MinIO 镜像来源**：MinIO 官方社区镜像已从 Docker Hub / quay.io 下架（实测 `minio/minio:latest` 返回 404）。编排默认改用仍可拉取的 `bitnamilegacy/minio:2025.7.23-debian-12-r5`，数据目录为 `/bitnami/minio/data`；如改用自己的镜像，通过 `MINIO_IMAGE` 覆盖并同步调整卷挂载点。
 
 ## 环境要求
@@ -60,7 +60,7 @@ Windows PowerShell 用 `Copy-Item .env.example .env` 代替 `cp`；其余命令�
 
 前端请求走同源 `/api/`（构建参数 `VITE_API_BASE_URL=/`），容器部署无需处理跨域。
 
-启动后先执行一次「数据初始化 → 应用索引」，否则市场行情 / 指标 / 日历 / 公众号 / Twitter / 期货页面会因索引库为空而报错。
+启动后先执行一次「数据初始化 → 应用索引」，否则市场行情 / 指标 / 日历 / 公众号 / Twitter / 期货 / 研报页面会因索引库为空而返回空或报错。
 
 ### 数据目录不在上一级？
 
@@ -82,13 +82,13 @@ docker compose exec backend ls /app/data
 
 ### 1. 应用索引（必做一次）
 
-后端的市场行情 / 指标 / 日历 / 公众号 / Twitter / 期货接口读取 `backend_cache` 卷内的 SQLite 索引库；未初始化时这些接口返回 500。用一次性服务导入（导入脚本均为 `ON CONFLICT` / `INSERT OR IGNORE`，可重复执行）：
+后端的市场行情 / 研报 / 指标 / 日历 / 公众号 / Twitter / 期货接口读取 `backend_cache` 卷内的 SQLite 索引库；未初始化时这些接口返回空或 500。用一次性服务导入（导入脚本均为 `ON CONFLICT` / `INSERT OR IGNORE`，可重复执行）：
 
 ```bash
 docker compose --profile init run --rm data-init
 ```
 
-它依次执行 `backend/app/scripts/import_*.py`，把 `data/` 下的 `指标集1_数据.xlsx`、`日历数据.xlsx`、`公众号.xlsx`、`商品期货日成交额.xlsx`、`科技.csv` 导入 `/app/cache/*.db`。行情与资讯（新闻/摘要）不需要这一步。
+它依次执行 `backend/app/scripts/import_*.py`，把 `data/` 下的 `目标资产价格变量/`、`指标集1_数据.xlsx`、`日历数据.xlsx`、`公众号.xlsx`、`商品期货日成交额.xlsx`、`科技.csv`、`全球资金信息摘要/` 导入 `/app/cache/*.db`。其中新闻索引由后端启动后在后台线程自动构建（首次打开资讯页稍慢），无需此步；研报索引必须由本步骤导入。
 
 ### 2. ETL 建库入库（可选）
 
@@ -146,7 +146,7 @@ docker compose up -d --build        # 改代码后重建
 | `error while interpolating ... MYSQL_PASSWORD` | 未创建 `.env` 或变量为空。执行 `cp .env.example .env` 并填写密码 |
 | `port is already allocated` | 宿主机端口被占用（本机已装 MySQL 时 3306 常见）。改 `.env` 的 `MYSQL_HOST_PORT` / `FRONTEND_HOST_PORT` 等映射端口 |
 | 前端页面能开但接口 502 | backend 未就绪或已退出：`docker compose logs backend`、`docker compose ps`；确认 `backend` 健康后重试 |
-| 市场行情/指标/日历/公众号/Twitter/期货页面报错、接口 500 | 未初始化 SQLite 索引（库内无表）。执行 `docker compose --profile init run --rm data-init`，脚本幂等可重复执行 |
+| 市场行情/研报/指标/日历/公众号/Twitter/期货页面报错、接口空或 500 | 未初始化 SQLite 索引（库内无表）。执行 `docker compose --profile init run --rm data-init`，脚本幂等可重复执行 |
 | 页面无数据、接口返回空数组 | `DATA_HOST_DIR` 未指向真实数据目录，或目录结构不符；`docker compose exec backend ls /app/data` 检查 |
 | 首次打开资讯页很慢 | `新闻/无标题.csv` 与 31 MB 的 `科技.csv` 会在后台构建 SQLite 索引（`backend_cache` 卷），构建完成后恢复正常 |
 | `db-init` 提示“跳过建表” | 属预期保护：表已存在。确需重建用 `ALLOW_REINIT=1` |

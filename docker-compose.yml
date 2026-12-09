@@ -195,6 +195,7 @@ services:
       FUTURES_DB_PATH: /app/cache/futures.db
       MARKET_DB_PATH: /app/cache/market.db
       REPORTS_DB_PATH: /app/cache/reports.db
+      SKIP_REPORTS: ${SKIP_REPORTS:-0}
     volumes:
       - ${DATA_HOST_DIR:-../data}:/app/data:ro
       - backend_cache:/app/cache

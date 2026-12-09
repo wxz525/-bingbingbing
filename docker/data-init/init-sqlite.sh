@@ -5,8 +5,11 @@
 # 不执行时，市场行情 / 指标 / 日历 / 公众号 / Twitter / 期货 / 研报接口会返回空或 500（库内无表）。
 # 所有导入脚本都使用 ON CONFLICT / INSERT OR IGNORE，可重复执行（幂等）。
 # 目标路径与 backend 容器中的 *_DB_PATH 保持一致（默认 /app/cache/*.db）。
+#
+# 单个数据源失败不会中断其余步骤（例如 Docker Desktop 对超长文件名目录返回 EIO），
+# 结束时汇总失败项并以非 0 退出码提示；设置 SKIP_REPORTS=1 可跳过研报索引。
 # =============================================================================
-set -eu
+set -u
 
 DATA_DIR="${DATA_DIR:-/app/data}"
 MARKET_DB_PATH="${MARKET_DB_PATH:-/app/cache/market.db}"
@@ -23,26 +26,47 @@ if [ ! -d "$DATA_DIR" ]; then
 fi
 
 echo "[data-init] 数据目录：$DATA_DIR"
+FAILED=""
 
-echo "[data-init] 1/7 市场行情 -> $MARKET_DB_PATH"
-python -m app.scripts.import_market --db "$MARKET_DB_PATH" --data-dir "$DATA_DIR/目标资产价格变量"
+run_step() {
+  label="$1"
+  shift
+  echo "[data-init] $label"
+  if ! "$@"; then
+    echo "[data-init] 失败：$label" >&2
+    FAILED="$FAILED
+  - $label"
+  fi
+}
 
-echo "[data-init] 2/7 宏观指标 -> $INDICATOR_DB_PATH"
-python -m app.scripts.import_indicators --db "$INDICATOR_DB_PATH" --excel "$DATA_DIR/指标集1_数据.xlsx"
+run_step "1/7 市场行情 -> $MARKET_DB_PATH" \
+  python -m app.scripts.import_market --db "$MARKET_DB_PATH" --data-dir "$DATA_DIR/目标资产价格变量"
 
-echo "[data-init] 3/7 经济日历 -> $CALENDAR_DB_PATH"
-python -m app.scripts.import_calendar --db "$CALENDAR_DB_PATH" --excel "$DATA_DIR/日历数据.xlsx"
+run_step "2/7 宏观指标 -> $INDICATOR_DB_PATH" \
+  python -m app.scripts.import_indicators --db "$INDICATOR_DB_PATH" --excel "$DATA_DIR/指标集1_数据.xlsx"
 
-echo "[data-init] 4/7 公众号文章 -> $WECHAT_DB_PATH"
-python -m app.scripts.import_wechat --db "$WECHAT_DB_PATH" --excel "$DATA_DIR/公众号.xlsx"
+run_step "3/7 经济日历 -> $CALENDAR_DB_PATH" \
+  python -m app.scripts.import_calendar --db "$CALENDAR_DB_PATH" --excel "$DATA_DIR/日历数据.xlsx"
 
-echo "[data-init] 5/7 商品期货成交额 -> $FUTURES_DB_PATH"
-python -m app.scripts.import_futures_turnover --db "$FUTURES_DB_PATH" --excel "$DATA_DIR/商品期货日成交额.xlsx"
+run_step "4/7 公众号文章 -> $WECHAT_DB_PATH" \
+  python -m app.scripts.import_wechat --db "$WECHAT_DB_PATH" --excel "$DATA_DIR/公众号.xlsx"
 
-echo "[data-init] 6/7 Twitter/科技资讯 -> $TWITTER_DB_PATH"
-python -m app.scripts.import_twitter --db "$TWITTER_DB_PATH" --csv "$DATA_DIR/科技.csv"
+run_step "5/7 商品期货成交额 -> $FUTURES_DB_PATH" \
+  python -m app.scripts.import_futures_turnover --db "$FUTURES_DB_PATH" --excel "$DATA_DIR/商品期货日成交额.xlsx"
 
-echo "[data-init] 7/7 全球资金研报 -> $REPORTS_DB_PATH"
-python -m app.scripts.import_reports --db "$REPORTS_DB_PATH" --data-dir "$DATA_DIR/全球资金信息摘要"
+run_step "6/7 Twitter/科技资讯 -> $TWITTER_DB_PATH" \
+  python -m app.scripts.import_twitter --db "$TWITTER_DB_PATH" --csv "$DATA_DIR/科技.csv"
+
+if [ "${SKIP_REPORTS:-0}" = "1" ]; then
+  echo "[data-init] 7/7 全球资金研报：已按 SKIP_REPORTS=1 跳过"
+else
+  run_step "7/7 全球资金研报 -> $REPORTS_DB_PATH" \
+    python -m app.scripts.import_reports --db "$REPORTS_DB_PATH" --data-dir "$DATA_DIR/全球资金信息摘要"
+fi
+
+if [ -n "$FAILED" ]; then
+  echo "[data-init] 以下步骤失败，其余索引已成功导入：$FAILED" >&2
+  exit 1
+fi
 
 echo "[data-init] 全部完成"

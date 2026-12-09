@@ -1,0 +1,29 @@
+{
+  "scenario": "rest",
+  "base_url": "http://perf-backend:8000",
+  "endpoints": [
+    "/api/v1/market/assets",
+    "/api/v1/market/series/Brent%E5%8E%9F%E6%B2%B9",
+    "/api/v1/news?page_size=20",
+    "/api/v1/economic-indicators?limit=50",
+    "/api/v1/summaries?page_size=20"
+  ],
+  "concurrency": 50,
+  "duration_seconds": 30.0,
+  "warmup_seconds": 5.0,
+  "started_at": "2026-12-09T14:37:15",
+  "latency_ms": {
+    "count": 723,
+    "avg": 2543.74,
+    "p50": 346.97,
+    "p95": 9480.91,
+    "p99": 14734.08,
+    "max": 15796.57
+  },
+  "throughput_rps": 21.59,
+  "status_codes": {
+    "200": 723
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

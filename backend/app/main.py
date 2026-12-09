@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 
 from fastapi import Depends, FastAPI
@@ -127,7 +128,13 @@ def create_app() -> FastAPI:
     application.state.calendar_service = CalendarService(calendar_repository)
     application.state.twitter_service = TwitterService(twitter_repository)
     application.state.wechat_service = WechatService(wechat_repository)
-    application.state.quote_cache = QuoteCache(market_service)
+    application.state.quote_cache = QuoteCache(
+        market_service, ttl_seconds=float(getattr(settings, "ws_cache_ttl_seconds", 300.0))
+    )
+    # 预热行情缓存，避免首个 WebSocket 订阅因全量加载阻塞十几秒。
+    threading.Thread(
+        target=application.state.quote_cache.warm, name="quote-cache-warm", daemon=True
+    ).start()
 
     application.include_router(health_router)
     application.include_router(auth_router)

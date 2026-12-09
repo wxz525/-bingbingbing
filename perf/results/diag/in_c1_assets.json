@@ -1,0 +1,25 @@
+{
+  "scenario": "rest",
+  "base_url": "http://perf-backend:8000",
+  "endpoints": [
+    "/api/v1/market/assets"
+  ],
+  "concurrency": 1,
+  "duration_seconds": 10.0,
+  "warmup_seconds": 3.0,
+  "started_at": "2026-12-09T14:05:51",
+  "latency_ms": {
+    "count": 4751,
+    "avg": 2.72,
+    "p50": 2.51,
+    "p95": 4.31,
+    "p99": 5.86,
+    "max": 16.6
+  },
+  "throughput_rps": 475.43,
+  "status_codes": {
+    "200": 4751
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

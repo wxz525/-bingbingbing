@@ -1,0 +1,26 @@
+{
+  "scenario": "rest",
+  "base_url": "http://127.0.0.1:18000",
+  "endpoints": [
+    "/api/v1/market/assets",
+    "/api/v1/market/assets"
+  ],
+  "concurrency": 10,
+  "duration_seconds": 10.0,
+  "warmup_seconds": 3.0,
+  "started_at": "2026-12-09T22:04:45",
+  "latency_ms": {
+    "count": 653,
+    "avg": 200.27,
+    "p50": 198.71,
+    "p95": 239.33,
+    "p99": 266.96,
+    "max": 464.08
+  },
+  "throughput_rps": 64.88,
+  "status_codes": {
+    "200": 653
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

@@ -1,0 +1,25 @@
+{
+  "scenario": "rest",
+  "base_url": "http://perf-backend:8000",
+  "endpoints": [
+    "/openapi.json"
+  ],
+  "concurrency": 10,
+  "duration_seconds": 8.0,
+  "warmup_seconds": 2.0,
+  "started_at": "2026-12-09T14:09:34",
+  "latency_ms": {
+    "count": 5392,
+    "avg": 18.54,
+    "p50": 16.6,
+    "p95": 33.18,
+    "p99": 38.4,
+    "max": 90.66
+  },
+  "throughput_rps": 674.31,
+  "status_codes": {
+    "200": 5392
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

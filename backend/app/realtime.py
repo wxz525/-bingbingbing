@@ -94,6 +94,14 @@ class QuoteCache:
         self._refresh()
         return list(self._names)
 
+    def warm(self) -> None:
+        """启动时预热行情缓存，避免首个 WebSocket 订阅承担全量加载耗时。"""
+        try:
+            self._refresh(force=True)
+            logger.info("行情缓存预热完成：%d 个资产", len(self._names))
+        except Exception:
+            logger.warning("行情缓存预热失败", exc_info=True)
+
     def snapshot(self, names: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
         self._refresh()
         found: list[dict[str, Any]] = []

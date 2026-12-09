@@ -1,0 +1,37 @@
+{
+  "scenario": "websocket",
+  "url": "ws://perf-probe:8000/api/v1/ws/market",
+  "clients": 1,
+  "assets_per_client": 1,
+  "subscribe_interval_seconds": 5,
+  "duration_seconds": 6.0,
+  "started_at": "2026-12-09T14:34:47",
+  "first_snapshot_ms": {
+    "count": 0,
+    "avg": 0.0,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+  },
+  "ping_rtt_ms": {
+    "count": 5,
+    "avg": 1.39,
+    "p50": 1.29,
+    "p95": 1.71,
+    "p99": 1.71,
+    "max": 1.71
+  },
+  "interval_deviation_ms": {
+    "count": 0,
+    "avg": 0.0,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0,
+    "mean_abs": 0.0
+  },
+  "snapshot_frames": 1,
+  "disconnects": 0,
+  "sample_failures": []
+}

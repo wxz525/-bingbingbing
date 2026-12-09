@@ -1,0 +1,25 @@
+{
+  "scenario": "rest",
+  "base_url": "http://127.0.0.1:18000",
+  "endpoints": [
+    "/api/v1/economic-indicators?limit=50"
+  ],
+  "concurrency": 1,
+  "duration_seconds": 8.0,
+  "warmup_seconds": 2.0,
+  "started_at": "2026-12-09T22:04:01",
+  "latency_ms": {
+    "count": 2301,
+    "avg": 4.33,
+    "p50": 4.17,
+    "p95": 6.06,
+    "p99": 7.18,
+    "max": 12.89
+  },
+  "throughput_rps": 288.11,
+  "status_codes": {
+    "200": 2301
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

@@ -1,0 +1,25 @@
+{
+  "scenario": "rest",
+  "base_url": "http://127.0.0.1:18000",
+  "endpoints": [
+    "/api/v1/market/series/Brent%E5%8E%9F%E6%B2%B9"
+  ],
+  "concurrency": 1,
+  "duration_seconds": 8.0,
+  "warmup_seconds": 2.0,
+  "started_at": "2026-12-09T22:03:40",
+  "latency_ms": {
+    "count": 389,
+    "avg": 25.74,
+    "p50": 20.22,
+    "p95": 66.03,
+    "p99": 85.09,
+    "max": 137.5
+  },
+  "throughput_rps": 48.73,
+  "status_codes": {
+    "200": 389
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

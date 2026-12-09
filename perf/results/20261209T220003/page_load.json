@@ -1,0 +1,72 @@
+{
+  "scenario": "page_load_http",
+  "base_url": "http://localhost:8080",
+  "iterations": 10,
+  "note": "仅 HTTP 传输层指标；FCP/LCP 等浏览器渲染指标未测量",
+  "html": {
+    "connect_ms": {
+      "count": 10,
+      "avg": 7.36,
+      "p95": 23.24,
+      "max": 23.24
+    },
+    "ttfb_ms": {
+      "count": 10,
+      "avg": 11.1,
+      "p95": 25.26,
+      "max": 25.26
+    },
+    "total_ms": {
+      "count": 10,
+      "avg": 11.44,
+      "p95": 25.56,
+      "max": 25.56
+    },
+    "bytes": 465
+  },
+  "assets": {
+    "/assets/index-B9ZRqPKm.js": {
+      "connect_ms": {
+        "count": 10,
+        "avg": 7.14,
+        "p95": 24.81,
+        "max": 24.81
+      },
+      "ttfb_ms": {
+        "count": 10,
+        "avg": 12.71,
+        "p95": 28.95,
+        "max": 28.95
+      },
+      "total_ms": {
+        "count": 10,
+        "avg": 39.59,
+        "p95": 56.82,
+        "max": 56.82
+      },
+      "bytes": 486056
+    },
+    "/assets/index-VNcCSSE1.css": {
+      "connect_ms": {
+        "count": 10,
+        "avg": 11.09,
+        "p95": 25.88,
+        "max": 25.88
+      },
+      "ttfb_ms": {
+        "count": 10,
+        "avg": 16.87,
+        "p95": 31.62,
+        "max": 31.62
+      },
+      "total_ms": {
+        "count": 10,
+        "avg": 20.8,
+        "p95": 35.81,
+        "max": 35.81
+      },
+      "bytes": 94523
+    }
+  },
+  "first_view_total_bytes": 581044
+}

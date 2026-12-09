@@ -1,0 +1,25 @@
+{
+  "scenario": "rest",
+  "base_url": "http://perf-backend:8000",
+  "endpoints": [
+    "/health"
+  ],
+  "concurrency": 10,
+  "duration_seconds": 8.0,
+  "warmup_seconds": 2.0,
+  "started_at": "2026-12-09T14:09:10",
+  "latency_ms": {
+    "count": 8804,
+    "avg": 11.35,
+    "p50": 11.01,
+    "p95": 15.79,
+    "p99": 19.75,
+    "max": 71.83
+  },
+  "throughput_rps": 1098.65,
+  "status_codes": {
+    "200": 8804
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

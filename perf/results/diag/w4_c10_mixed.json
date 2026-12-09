@@ -1,0 +1,29 @@
+{
+  "scenario": "rest",
+  "base_url": "http://",
+  "endpoints": [
+    "/api/v1/news?page_size=20"
+  ],
+  "concurrency": 10,
+  "duration_seconds": 10.0,
+  "warmup_seconds": 3.0,
+  "started_at": "2026-12-09T14:22:32",
+  "latency_ms": {
+    "count": 0,
+    "avg": 0.0,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+  },
+  "throughput_rps": 0.0,
+  "status_codes": {},
+  "connection_errors": 11778,
+  "sample_errors": [
+    "ConnectionRefusedError(111, 'Connection refused')",
+    "ConnectionRefusedError(111, 'Connection refused')",
+    "ConnectionRefusedError(111, 'Connection refused')",
+    "ConnectionRefusedError(111, 'Connection refused')",
+    "ConnectionRefusedError(111, 'Connection refused')"
+  ]
+}

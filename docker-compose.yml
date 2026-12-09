@@ -125,6 +125,7 @@ services:
       FUTURES_DB_PATH: /app/cache/futures.db
       MARKET_DB_PATH: /app/cache/market.db
       REPORTS_DB_PATH: /app/cache/reports.db
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-4}
       AUTH_ENABLED: ${AUTH_ENABLED:-false}
       AUTH_USERS: ${AUTH_USERS:-admin:admin123:admin,analyst:analyst123:analyst,viewer:viewer123:viewer}
       JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me}

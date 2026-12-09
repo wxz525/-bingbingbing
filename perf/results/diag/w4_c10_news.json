@@ -1,0 +1,25 @@
+{
+  "scenario": "rest",
+  "base_url": "http://perf-w4:8000",
+  "endpoints": [
+    "/api/v1/news?page_size=20"
+  ],
+  "concurrency": 10,
+  "duration_seconds": 10.0,
+  "warmup_seconds": 3.0,
+  "started_at": "2026-12-09T14:23:56",
+  "latency_ms": {
+    "count": 3556,
+    "avg": 36.63,
+    "p50": 17.5,
+    "p95": 109.99,
+    "p99": 127.48,
+    "max": 245.92
+  },
+  "throughput_rps": 354.42,
+  "status_codes": {
+    "200": 3556
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

@@ -1,0 +1,25 @@
+{
+  "scenario": "rest",
+  "base_url": "http://perf-backend:8000",
+  "endpoints": [
+    "/api/v1/economic-indicators?limit=50"
+  ],
+  "concurrency": 1,
+  "duration_seconds": 6.0,
+  "warmup_seconds": 1.0,
+  "started_at": "2026-12-09T14:13:34",
+  "latency_ms": {
+    "count": 1925,
+    "avg": 3.62,
+    "p50": 3.27,
+    "p95": 6.01,
+    "p99": 9.05,
+    "max": 20.75
+  },
+  "throughput_rps": 320.82,
+  "status_codes": {
+    "200": 1925
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

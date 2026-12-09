@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     ws_interval_seconds: int = Field(default=5, ge=1, le=60)
     ws_max_assets: int = Field(default=10, ge=1, le=50)
     ws_alert_threshold: float = Field(default=3.0, gt=0, le=100)
+    ws_cache_ttl_seconds: float = Field(default=300.0, ge=5, le=3600)
 
     @property
     def ark_enabled(self) -> bool:

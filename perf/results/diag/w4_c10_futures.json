@@ -1,0 +1,25 @@
+{
+  "scenario": "rest",
+  "base_url": "http://perf-w4:8000",
+  "endpoints": [
+    "/api/v1/futures/turnover"
+  ],
+  "concurrency": 10,
+  "duration_seconds": 10.0,
+  "warmup_seconds": 3.0,
+  "started_at": "2026-12-09T14:24:10",
+  "latency_ms": {
+    "count": 1196,
+    "avg": 110.42,
+    "p50": 22.31,
+    "p95": 168.19,
+    "p99": 3434.73,
+    "max": 4272.01
+  },
+  "throughput_rps": 115.22,
+  "status_codes": {
+    "200": 1196
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

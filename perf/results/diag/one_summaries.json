@@ -1,0 +1,25 @@
+{
+  "scenario": "rest",
+  "base_url": "http://127.0.0.1:18000",
+  "endpoints": [
+    "/api/v1/summaries?page_size=20"
+  ],
+  "concurrency": 1,
+  "duration_seconds": 8.0,
+  "warmup_seconds": 2.0,
+  "started_at": "2026-12-09T22:04:11",
+  "latency_ms": {
+    "count": 620,
+    "avg": 16.12,
+    "p50": 15.09,
+    "p95": 19.08,
+    "p99": 58.84,
+    "max": 77.41
+  },
+  "throughput_rps": 77.64,
+  "status_codes": {
+    "200": 620
+  },
+  "connection_errors": 0,
+  "sample_errors": []
+}

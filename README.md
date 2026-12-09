@@ -275,6 +275,12 @@ python -m pytest tests/test_auth_api.py tests/test_rate_limit.py tests/test_real
 限流触发与响应头、身份隔离、WS 握手/订阅/快照/预警/心跳/非法消息/鉴权拒绝、OpenAPI 错误契约。
 `tests/test_data_cleaning.py` 等 4 个历史用例依赖仓库同级的真实 `data/` 目录，本地无数据时会失败（容器内 `/app/data` 挂载后可跑）。
 
+## 性能测试
+
+测试脚本、原始 JSON 结果与分析见 [perf/README.md](perf/README.md)，可用 `python perf/run_all.py --workers 4` 一键复现。
+本机实测（4 worker、10 并发混合接口）：吞吐 154 req/s，P95 402 ms；单 worker 同场景仅 3.3 req/s，
+因此镜像默认 `UVICORN_WORKERS=4`（可在 `.env` 调整）。WebSocket 首帧推送 P95 约 2–26 ms。
+
 ## 本地开发（不使用容器）
 
 后端（默认 http://127.0.0.1:8000）：

@@ -125,6 +125,16 @@ services:
       FUTURES_DB_PATH: /app/cache/futures.db
       MARKET_DB_PATH: /app/cache/market.db
       REPORTS_DB_PATH: /app/cache/reports.db
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      AUTH_USERS: ${AUTH_USERS:-admin:admin123:admin,analyst:analyst123:analyst,viewer:viewer123:viewer}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-120}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
+      RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-30}
+      WS_INTERVAL_SECONDS: ${WS_INTERVAL_SECONDS:-5}
+      WS_MAX_ASSETS: ${WS_MAX_ASSETS:-10}
+      WS_ALERT_THRESHOLD: ${WS_ALERT_THRESHOLD:-3.0}
       ARK_API_KEY: ${ARK_API_KEY:-}
       ARK_BASE_URL: ${ARK_BASE_URL:-https://ark.cn-beijing.volces.com/api/v3}
       ARK_MODEL: ${ARK_MODEL:-}

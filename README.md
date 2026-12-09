@@ -156,6 +156,124 @@ docker compose up -d --build        # 改代码后重建
 | ClickHouse 启动失败/被杀 | 内存不足或 `nofile` 受限；关闭其他大内存服务，或在 Docker Desktop 提高内存上限 |
 | `docker compose` 命令不存在 | 安装 Docker Desktop（或用 Compose v2 插件），确认 `docker compose version` 可用 |
 
+## API 文档与实时能力
+
+### 接口文档地址
+
+| 入口 | 地址 |
+| --- | --- |
+| Swagger UI | http://localhost:8080/docs （经 nginx）或 http://127.0.0.1:8000/docs |
+| ReDoc | http://localhost:8080/redoc |
+| OpenAPI JSON | http://localhost:8080/openapi.json |
+
+所有 4xx/5xx 统一返回 `{code, message, field_errors}`，`code` 为稳定错误码；OpenAPI 中每个业务接口均已声明
+400/401/403/404/429/500 的 `ErrorResponse` 结构与错误码说明。除既有 20 个数据接口外，本次新增：
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /health` | 存活探针，不校验令牌、不计入限流 |
+| `POST /api/v1/auth/token` | 登录换取 JWT |
+| `GET /api/v1/auth/me` | 查询当前身份与角色 |
+| `GET /api/v1/admin/status` | 数据源文件状态、限流开关、WS 连接数（仅 admin） |
+| `WS /api/v1/ws/market` | 实时行情推送（WebSocket，不在 OpenAPI 中展示） |
+
+### 认证与权限（JWT）
+
+默认 `AUTH_ENABLED=false`：匿名可读全部数据（等价 admin），便于本地演示与前端直接联调。
+开启认证只需在 `.env` 中设置：
+
+```ini
+AUTH_ENABLED=true
+AUTH_USERS=admin:强密码A:admin,analyst:强密码B:analyst,viewer:强密码C:viewer
+JWT_SECRET=至少32位随机字符串
+ACCESS_TOKEN_EXPIRE_MINUTES=120
+```
+
+口令在进程启动时用 PBKDF2-SHA256（12 万次迭代 + 随机盐）推导为哈希驻留内存，仓库与镜像内不保存明文。
+令牌为 HS256 JWT（`iss=fund-archive-api`），过期返回 `TOKEN_EXPIRED`，伪造返回 `INVALID_TOKEN`。
+
+```powershell
+# 1. 登录
+$body = @{ username = "analyst"; password = "analyst123" } | ConvertTo-Json
+$token = (Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/v1/auth/token `
+          -ContentType "application/json" -Body $body).access_token
+
+# 2. 携带令牌访问
+Invoke-RestMethod -Uri http://localhost:8080/api/v1/twitter/posts `
+  -Headers @{ Authorization = "Bearer $token" }
+```
+
+角色权限矩阵（认证开启时；未登录一律 401）：
+
+| 数据 / 能力 | viewer | analyst | admin |
+| --- | :---: | :---: | :---: |
+| 行情、新闻、摘要列表、情绪、指标、日历、期货 | ✅ | ✅ | ✅ |
+| Twitter / 科技资讯、公众号原文 | ❌ 403 | ✅ | ✅ |
+| 研报摘要正文 `GET /api/v1/summaries/{name}` | ❌ 403 | ✅ | ✅ |
+| `GET /api/v1/admin/status` | ❌ 403 | ❌ 403 | ✅ |
+
+### 限流策略
+
+- 算法：令牌桶。每个身份桶容量 `RATE_LIMIT_BURST`（默认 30），按 `RATE_LIMIT_PER_MINUTE`（默认 120）/60 每秒匀速补充。
+- 身份：优先取 JWT 的 `sub`，未携带令牌时取 `X-Forwarded-For` 首个地址（nginx 已注入），否则取连接 IP。
+- 所有 `/api/*` 响应带 `X-RateLimit-Limit`、`X-RateLimit-Burst`、`X-RateLimit-Remaining`、`X-RateLimit-Reset`（秒）。
+- 超限返回 `429`、`code=RATE_LIMITED` 与 `Retry-After`；`/health`、`/docs`、`/redoc`、`/openapi.json` 与 WS 握手不计入。
+- 当前为单进程内存实现（uvicorn 单 worker），多副本部署需替换为 Redis 共享计数。
+
+### WebSocket 实时行情
+
+地址：`ws://localhost:8080/api/v1/ws/market`；认证开启时追加 `?token=<JWT>`（浏览器无法自定义请求头，故走查询串）。
+
+```javascript
+const socket = new WebSocket('ws://localhost:8080/api/v1/ws/market')
+socket.onmessage = (event) => {
+  const frame = JSON.parse(event.data)
+  if (frame.type === 'hello') {
+    socket.send(JSON.stringify({ action: 'subscribe', assets: ['沪深300', 'COMEX黄金期货'], interval: 5 }))
+  }
+  if (frame.type === 'snapshot') console.log(frame.items, frame.alerts)
+  if (frame.type === 'alert') console.warn(frame.message)
+}
+socket.onclose = () => setTimeout(() => location.reload(), 3000) // 示例；前端已内置指数退避重连
+```
+
+| 方向 | 帧 | 说明 |
+| --- | --- | --- |
+| C→S | `{"action":"subscribe","assets":["..."],"interval":5}` | 最多 `WS_MAX_ASSETS`（默认 10）个标的，间隔 1–60 秒 |
+| C→S | `{"action":"unsubscribe"}` / `{"action":"status"}` / `{"action":"ping"}` | 退订 / 查询连接状态 / 心跳 |
+| S→C | `{"type":"hello",...}` | 建连后首帧，含协议版本、间隔、预警阈值 |
+| S→C | `{"type":"subscribed","assets":[...],"unknown":[...]}` | 订阅结果，未知标的在 `unknown` 中返回 |
+| S→C | `{"type":"snapshot","items":[...],"alerts":[...],"missing":[...]}` | 最新价、日变动、异动预警 |
+| S→C | `{"type":"heartbeat"}` / `{"type":"pong"}` / `{"type":"status"}` | 无订阅时的保活帧 |
+| S→C | `{"type":"error","code":"INVALID_MESSAGE"}` | 非法 JSON / 非法参数 / 未知操作 |
+
+预警规则：标的相对上一交易日的涨跌幅绝对值 ≥ `WS_ALERT_THRESHOLD`（默认 3%）时进入 `alerts`，
+同一标的 300 秒内只提醒一次。异常与重连约定：鉴权失败关闭码 `4401`，服务端内部异常 `1011`；
+前端 [useMarketSocket.ts](frontend/src/composables/useMarketSocket.ts) 实现了 1s→30s 指数退避 + 抖动重连、
+25 秒心跳、重连后自动重订阅，并在「市场监控」页展示连接状态。
+
+### GraphQL 评估结论
+
+**不引入 GraphQL，也不提供空的 `/graphql` 端点。** 依据当前项目形态：
+
+1. 全部接口是「只读、固定字段」的数据查询，没有多端字段裁剪或聚合需求，REST + `response_model` 已能保证契约与文档；
+2. 实时更新已由 WebSocket 覆盖，GraphQL Subscription 属于重复建设；
+3. 现有 JWT 权限按数据集/路由粒度控制，GraphQL 会绕开路由级依赖，需要在 resolver 层重建权限、限流与错误码映射；
+4. 引入 schema、N+1 数据装配与持久查询缓存的维护成本高于收益。
+
+若后续出现「多页面自定义字段组合、跨数据源聚合」需求，再以独立网关方式评估，不影响现有 REST 契约。
+
+### 测试
+
+```powershell
+cd backend
+python -m pytest tests/test_auth_api.py tests/test_rate_limit.py tests/test_realtime_ws.py tests/test_app_integration.py -q
+```
+
+新增用例覆盖：登录成功/失败/参数校验、令牌过期与伪造、匿名 401、viewer 403、analyst/admin 放行、
+限流触发与响应头、身份隔离、WS 握手/订阅/快照/预警/心跳/非法消息/鉴权拒绝、OpenAPI 错误契约。
+`tests/test_data_cleaning.py` 等 4 个历史用例依赖仓库同级的真实 `data/` 目录，本地无数据时会失败（容器内 `/app/data` 挂载后可跑）。
+
 ## 本地开发（不使用容器）
 
 后端（默认 http://127.0.0.1:8000）：

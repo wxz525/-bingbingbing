@@ -1,7 +1,20 @@
-from fastapi import FastAPI
+import logging
+import time
+
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import calendar_router, futures_router, indicator_router, market_router, news_router, twitter_router, wechat_router
+from app import __version__
+from app.api import (
+    calendar_router,
+    futures_router,
+    indicator_router,
+    market_router,
+    news_router,
+    twitter_router,
+    wechat_router,
+)
+from app.auth import auth_router
 from app.calendar_repository import CalendarRepository
 from app.calendar_service import CalendarService
 from app.config import get_settings
@@ -14,10 +27,49 @@ from app.market_repository import MarketDataRepository
 from app.market_service import MarketService
 from app.news_repository import NewsIndexRepository, SummaryRepository
 from app.news_service import NewsService
+from app.rate_limit import RateLimitMiddleware
+from app.realtime import QuoteCache
+from app.realtime import router as realtime_router
+from app.security import parse_users, require_roles
+from app.system import admin_router, health_router
 from app.twitter_repository import TwitterRepository
 from app.twitter_service import TwitterService
 from app.wechat_repository import WechatRepository
 from app.wechat_service import WechatService
+
+logger = logging.getLogger(__name__)
+
+API_DESCRIPTION = """
+面向内部投研的行情与资讯数据服务。
+
+**认证**：`AUTH_ENABLED=true` 时，除 `/health`、`/docs` 与 `/api/v1/auth/token` 外均需
+`Authorization: Bearer <token>`；令牌通过 `POST /api/v1/auth/token` 获取。
+
+**权限**：`viewer` 可读基础行情与资讯；`analyst` 额外可读 Twitter / 公众号原始舆情与研报正文；
+`admin` 额外可访问 `/api/v1/admin/status`。
+
+**限流**：按用户（JWT sub）或客户端 IP 的令牌桶计数，超限返回 429 与 `Retry-After`，
+所有响应带 `X-RateLimit-Limit / Remaining / Reset`。
+
+**实时行情**：`ws://<host>/api/v1/ws/market`，支持订阅、心跳与异动预警，
+协议见项目 README 的「WebSocket 实时行情」。
+
+**错误结构**：所有 4xx/5xx 返回 `{code, message, field_errors}`，`code` 为稳定错误码。
+"""
+
+TAGS_METADATA = [
+    {"name": "market", "description": "行情资产、时间序列、区间对比与排名、比值指标"},
+    {"name": "news", "description": "新闻与研报摘要检索、情绪统计"},
+    {"name": "futures", "description": "商品期货日成交额"},
+    {"name": "economic-indicators", "description": "宏观经济指标序列"},
+    {"name": "economic-calendar", "description": "经济日历事件"},
+    {"name": "twitter", "description": "Twitter / 科技资讯（analyst 及以上）"},
+    {"name": "wechat", "description": "公众号文章（analyst 及以上）"},
+    {"name": "auth", "description": "JWT 登录与身份查询"},
+    {"name": "system", "description": "存活探针"},
+    {"name": "admin", "description": "数据与运行状态（admin）"},
+    {"name": "realtime", "description": "WebSocket 实时行情（不在 OpenAPI 中展示，见 README）"},
+]
 
 
 def create_app() -> FastAPI:
@@ -31,28 +83,64 @@ def create_app() -> FastAPI:
     twitter_repository = TwitterRepository(settings.twitter_db_path)
     wechat_repository = WechatRepository(settings.wechat_db_path)
 
-    application = FastAPI(title="Fund Archive API", version="1.0.0")
+    application = FastAPI(
+        title="Fund Archive API",
+        version=__version__,
+        description=API_DESCRIPTION,
+        openapi_tags=TAGS_METADATA,
+        contact={"name": "Fund Archive", "url": "https://github.com/wxz525/-bingbingbing"},
+        license_info={"name": "Internal Use Only"},
+    )
+
+    # 限流在外层、CORS 在最外层，保证 429 响应同样携带跨域头。
+    if bool(getattr(settings, "rate_limit_enabled", False)):
+        application.add_middleware(
+            RateLimitMiddleware,
+            enabled=True,
+            per_minute=int(getattr(settings, "rate_limit_per_minute", 120)),
+            burst=int(getattr(settings, "rate_limit_burst", 30)),
+        )
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=False,
-        allow_methods=["GET", "OPTIONS"],
-        allow_headers=["Content-Type", "Accept"],
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "Accept", "Authorization"],
     )
-    application.state.market_service = MarketService(market_repository)
+
+    application.state.settings = settings
+    application.state.started_at = time.monotonic()
+    application.state.ws_clients = 0
+    application.state.auth_users = parse_users(
+        getattr(settings, "auth_users", "") or "admin:admin123:admin"
+    )
+    if bool(getattr(settings, "auth_enabled", False)) and getattr(
+        settings, "jwt_secret", ""
+    ) == "dev-only-insecure-secret-change-me":
+        logger.warning("认证已开启但仍在使用默认 JWT_SECRET，请在 .env 中更换为随机密钥")
+
+    market_service = MarketService(market_repository)
+    application.state.market_service = market_service
     application.state.news_service = NewsService(news_repository, summary_repository)
     application.state.futures_service = FuturesTurnoverService(futures_repository)
     application.state.indicator_service = IndicatorService(indicator_repository)
     application.state.calendar_service = CalendarService(calendar_repository)
     application.state.twitter_service = TwitterService(twitter_repository)
     application.state.wechat_service = WechatService(wechat_repository)
+    application.state.quote_cache = QuoteCache(market_service)
+
+    application.include_router(health_router)
+    application.include_router(auth_router)
+    application.include_router(realtime_router)
     application.include_router(market_router)
     application.include_router(news_router)
     application.include_router(futures_router)
     application.include_router(indicator_router)
     application.include_router(calendar_router)
-    application.include_router(twitter_router)
-    application.include_router(wechat_router)
+    # 原始舆情与公众号数据属于受限数据，需要 analyst 及以上角色。
+    application.include_router(twitter_router, dependencies=[Depends(require_roles("analyst"))])
+    application.include_router(wechat_router, dependencies=[Depends(require_roles("analyst"))])
+    application.include_router(admin_router)
     register_exception_handlers(application)
     news_repository.start_background_build()
     return application

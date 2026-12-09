@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { computed, onMounted } from 'vue'
+
+import { listMarketAssets } from '@/api/market'
+import { useMarketSocket } from '@/composables/useMarketSocket'
 import MarketDashboardView from '@/views/MarketDashboardView.vue'
 import RiskMonitorView from '@/views/RiskMonitorView.vue'
 
@@ -25,6 +29,38 @@ const TABS: { key: MonitorView; label: string; hint: string }[] = [
 function selectTab(key: MonitorView): void {
   emit('update:view', key)
 }
+
+const { status, attempt, alerts, subscribe } = useMarketSocket()
+
+const liveLabel = computed(() => {
+  switch (status.value) {
+    case 'open':
+      return '实时'
+    case 'connecting':
+      return '连接中'
+    case 'reconnecting':
+      return `重连中 ${attempt.value}`
+    case 'closed':
+      return '已断开'
+    default:
+      return ''
+  }
+})
+
+const liveHint = computed(() => {
+  if (alerts.value.length === 0) return ''
+  return `最近异动：${alerts.value[0].message}`
+})
+
+onMounted(async () => {
+  try {
+    const response = await listMarketAssets()
+    const names = response.items.slice(0, 10).map((item) => item.name)
+    if (names.length > 0) subscribe(names, 10)
+  } catch {
+    // 行情接口不可用时保持未订阅状态，页面其余数据仍按 REST 加载。
+  }
+})
 </script>
 
 <template>
@@ -32,6 +68,16 @@ function selectTab(key: MonitorView): void {
     <header class="monitor__head">
       <div>
         <h1 class="monitor__title">市场监控</h1>
+      </div>
+      <div
+        v-if="liveLabel"
+        class="monitor__live"
+        :class="`monitor__live--${status}`"
+        :title="liveHint"
+      >
+        <span class="monitor__live-dot" aria-hidden="true"></span>
+        <span class="monitor__live-text">{{ liveLabel }}</span>
+        <span v-if="alerts.length" class="monitor__live-alert">{{ alerts.length }} 条异动</span>
       </div>
     </header>
 
@@ -62,6 +108,50 @@ function selectTab(key: MonitorView): void {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.monitor__head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.monitor__live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel-2);
+  font-size: var(--fs-aux);
+  color: var(--text-muted);
+}
+
+.monitor__live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.monitor__live--open .monitor__live-dot {
+  background: #2ea043;
+  box-shadow: 0 0 0 3px rgba(46, 160, 67, 0.16);
+}
+
+.monitor__live--connecting .monitor__live-dot,
+.monitor__live--reconnecting .monitor__live-dot {
+  background: #d29922;
+}
+
+.monitor__live--closed .monitor__live-dot {
+  background: #cf222e;
+}
+
+.monitor__live-alert {
+  color: #d29922;
 }
 
 .monitor__title {

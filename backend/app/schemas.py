@@ -1,6 +1,6 @@
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class MarketAssetInfo(BaseModel):
@@ -311,3 +311,60 @@ class WechatArticlesResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+# ---------------------------------------------------------------------------
+# 通用错误 / 认证 / 系统状态
+# ---------------------------------------------------------------------------
+class ErrorResponse(BaseModel):
+    """统一错误响应体，所有 4xx / 5xx 均使用该结构。"""
+
+    code: str = Field(description="稳定的机器可读错误码，例如 MARKET_ASSET_NOT_FOUND")
+    message: str = Field(description="面向用户的中文错误描述")
+    field_errors: dict[str, str] = Field(default_factory=dict, description="参数级错误：字段名 -> 原因")
+
+
+class TokenRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64, description="登录用户名")
+    password: str = Field(min_length=1, max_length=256, description="登录密码")
+
+
+class TokenResponse(BaseModel):
+    access_token: str = Field(description="JWT 访问令牌")
+    token_type: str = Field(default="bearer", description="固定为 bearer")
+    expires_in: int = Field(description="有效期（秒）")
+    roles: list[str] = Field(default_factory=list, description="该账号拥有的角色")
+
+
+class UserInfo(BaseModel):
+    username: str
+    roles: list[str]
+    auth_enabled: bool = Field(description="服务端是否启用认证；关闭时所有请求按 admin 处理")
+
+
+class HealthResponse(BaseModel):
+    status: str = Field(description="固定为 ok")
+    version: str
+    uptime_seconds: float
+
+
+class DatasetStatus(BaseModel):
+    name: str
+    path: str
+    exists: bool
+    size_bytes: int
+
+
+class RateLimitStatus(BaseModel):
+    enabled: bool
+    per_minute: int
+    burst: int
+
+
+class SystemStatusResponse(BaseModel):
+    version: str
+    auth_enabled: bool
+    rate_limit: RateLimitStatus
+    datasets: list[DatasetStatus]
+    websocket_clients: int
+

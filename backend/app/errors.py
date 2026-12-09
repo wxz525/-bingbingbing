@@ -7,6 +7,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.schemas import ErrorResponse
+
 logger = logging.getLogger(__name__)
 
 
@@ -56,6 +58,17 @@ def error_content(code: str, message: str, field_errors: dict[str, str] | None =
         "message": message,
         "field_errors": field_errors or {},
     }
+
+
+# 各路由统一挂载的错误响应文档，保证 OpenAPI 中 4xx/5xx 有明确结构与错误码。
+ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    400: {"model": ErrorResponse, "description": "参数校验失败（VALIDATION_ERROR）或业务参数非法（如 INVALID_DATE_RANGE）"},
+    401: {"model": ErrorResponse, "description": "缺少或无效的访问令牌（AUTH_REQUIRED / INVALID_TOKEN / TOKEN_EXPIRED，启用认证时）"},
+    403: {"model": ErrorResponse, "description": "角色权限不足（FORBIDDEN，启用认证时）"},
+    404: {"model": ErrorResponse, "description": "目标数据不存在（如 MARKET_ASSET_NOT_FOUND / NEWS_NOT_FOUND）"},
+    429: {"model": ErrorResponse, "description": "触发限流（RATE_LIMITED），响应头含 Retry-After 与 X-RateLimit-*"},
+    500: {"model": ErrorResponse, "description": "服务器内部错误（INTERNAL_ERROR / DATABASE_ERROR）"},
+}
 
 
 def _validation_fields(errors: list[dict[str, Any]]) -> dict[str, str]:

@@ -39,6 +39,26 @@ class Settings(BaseSettings):
     ark_model: str = ""
     ark_timeout: float = 30.0
 
+    # ----- 认证 / 权限 -----
+    # 默认关闭，保证本地与容器首次启动即可访问；开启后除 /health、/docs 与登录接口外均需 Bearer Token。
+    auth_enabled: bool = False
+    # 格式：用户名:密码:角色1|角色2,...（密码不可包含 ":" 或 ","）
+    auth_users: str = "admin:admin123:admin,analyst:analyst123:analyst,viewer:viewer123:viewer"
+    jwt_secret: str = "dev-only-insecure-secret-change-me"
+    jwt_algorithm: str = "HS256"
+    jwt_issuer: str = "fund-archive-api"
+    access_token_expire_minutes: int = Field(default=120, ge=1, le=10080)
+
+    # ----- 限流（令牌桶，按用户或客户端 IP） -----
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = Field(default=120, ge=1, le=100000)
+    rate_limit_burst: int = Field(default=30, ge=1, le=100000)
+
+    # ----- WebSocket 实时行情 -----
+    ws_interval_seconds: int = Field(default=5, ge=1, le=60)
+    ws_max_assets: int = Field(default=10, ge=1, le=50)
+    ws_alert_threshold: float = Field(default=3.0, gt=0, le=100)
+
     @property
     def ark_enabled(self) -> bool:
         return bool(self.ark_api_key.strip() and self.ark_model.strip())

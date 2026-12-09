@@ -1,8 +1,8 @@
 from datetime import date
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
-from app.errors import ApiError
+from app.errors import ERROR_RESPONSES, ApiError
 from app.schemas import (
     CalendarEventsResponse,
     FuturesTurnoverDetailResponse,
@@ -25,20 +25,25 @@ from app.schemas import (
     TwitterPostsResponse,
     WechatArticlesResponse,
 )
+from app.security import require_roles
 
-market_router = APIRouter(prefix="/api/v1/market", tags=["market"])
+market_router = APIRouter(prefix="/api/v1/market", tags=["market"], responses=ERROR_RESPONSES)
 
-news_router = APIRouter(prefix="/api/v1", tags=["news"])
+news_router = APIRouter(prefix="/api/v1", tags=["news"], responses=ERROR_RESPONSES)
 
-futures_router = APIRouter(prefix="/api/v1/futures", tags=["futures"])
+futures_router = APIRouter(prefix="/api/v1/futures", tags=["futures"], responses=ERROR_RESPONSES)
 
-indicator_router = APIRouter(prefix="/api/v1/economic-indicators", tags=["economic-indicators"])
+indicator_router = APIRouter(
+    prefix="/api/v1/economic-indicators", tags=["economic-indicators"], responses=ERROR_RESPONSES
+)
 
-calendar_router = APIRouter(prefix="/api/v1/economic-calendar", tags=["economic-calendar"])
+calendar_router = APIRouter(
+    prefix="/api/v1/economic-calendar", tags=["economic-calendar"], responses=ERROR_RESPONSES
+)
 
-twitter_router = APIRouter(prefix="/api/v1/twitter", tags=["twitter"])
+twitter_router = APIRouter(prefix="/api/v1/twitter", tags=["twitter"], responses=ERROR_RESPONSES)
 
-wechat_router = APIRouter(prefix="/api/v1/wechat", tags=["wechat"])
+wechat_router = APIRouter(prefix="/api/v1/wechat", tags=["wechat"], responses=ERROR_RESPONSES)
 
 
 def _market_service(request: Request):
@@ -165,7 +170,11 @@ def list_summaries(
     )
 
 
-@news_router.get("/summaries/{name}", response_model=SummaryDetailResponse)
+@news_router.get(
+    "/summaries/{name}",
+    response_model=SummaryDetailResponse,
+    dependencies=[Depends(require_roles("analyst"))],
+)
 def get_summary(request: Request, name: str) -> SummaryDetailResponse:
     return _news_service(request).get_summary(name)
 

@@ -215,3 +215,45 @@ def test_independent_db_paths(app):
         app.state.wechat_service._repository._db_path,
     }
     assert len(paths) == 5
+
+
+def test_health_endpoint(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["uptime_seconds"] >= 0
+
+
+def test_auth_me_when_auth_disabled(client):
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json()["username"] == "anonymous"
+    assert response.json()["auth_enabled"] is False
+
+
+def test_admin_status_when_auth_disabled(client):
+    response = client.get("/api/v1/admin/status")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["auth_enabled"] is False
+    names = {item["name"] for item in payload["datasets"]}
+    assert {"market", "futures", "indicator", "calendar", "twitter", "wechat"} <= names
+
+
+def test_openapi_documents_error_contract(app):
+    schema = app.openapi()
+    assert "ErrorResponse" in schema["components"]["schemas"]
+    assert "HTTPBearer" in schema["components"]["securitySchemes"]
+    responses = schema["paths"]["/api/v1/market/series/{name}"]["get"]["responses"]
+    for status_code in ("400", "401", "403", "404", "429", "500"):
+        assert status_code in responses, f"OpenAPI 缺少错误响应文档: {status_code}"
+    assert "200" in schema["paths"]["/api/v1/auth/token"]["post"]["responses"]
+
+
+def test_error_envelope_shape_404(client):
+    response = client.get("/api/v1/market/series/不存在的标的")
+    assert response.status_code == 404
+    payload = response.json()
+    assert set(payload) == {"code", "message", "field_errors"}
+    assert payload["code"] == "MARKET_ASSET_NOT_FOUND"

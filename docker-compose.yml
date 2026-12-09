@@ -1,0 +1,279 @@
+# =============================================================================
+# bingbingbing 一键启动编排
+# -----------------------------------------------------------------------------
+# 依据代码实际依赖编排（详见 README「组件确认」）：
+#   使用中：MySQL（gy_meta 元数据）、ClickHouse（gy_dw 数仓）、MinIO（研报对象存储）
+#   未使用：Redis、Kafka（backend / data-etl 中无任何引用，故不添加空壳服务）
+#
+# 说明：
+# - backend 运行时只读本地 data/ 目录与 SQLite 索引缓存，不会查询 MySQL；
+#   MYSQL_* 仅为满足配置校验并供 db-init / etl 复用。
+# - 建表脚本含 DROP TABLE，默认不自动执行；用 --profile init 手动触发并带防误删保护。
+# - 所有凭据来自 .env（复制 .env.example 后填写），仓库内不含真实密钥。
+# =============================================================================
+name: bingbingbing
+
+services:
+  # ---------------------------------------------------------------------------
+  # MySQL：ETL 元数据库 gy_meta（dim_asset / report_index / etl_batch_log 等）
+  # ---------------------------------------------------------------------------
+  mysql:
+    image: ${MYSQL_IMAGE:-mysql:8.0}
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:?请先复制 .env.example 为 .env 并设置 MYSQL_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-gy_meta}
+      # 官方镜像默认只允许 root 从本机连接；db-init / etl 是独立容器，需要放通容器网络。
+      MYSQL_ROOT_HOST: "%"
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${MYSQL_HOST_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      - app-net
+
+  # ---------------------------------------------------------------------------
+  # ClickHouse：ETL 数仓 gy_dw（ODS / DWD / DWS）
+  # ---------------------------------------------------------------------------
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:24.8}
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DATABASE:-gy_dw}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?请先复制 .env.example 为 .env 并设置 CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${CLICKHOUSE_HTTP_HOST_PORT:-8123}:8123"
+      - "${CLICKHOUSE_HOST_PORT:-9000}:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$$CLICKHOUSE_USER\" --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - app-net
+
+  # ---------------------------------------------------------------------------
+  # MinIO：研报正文对象存储（bucket: research-reports，ETL 自动创建）
+  # 宿主机 9002/9003 -> 容器 9000/9001，避免与 ClickHouse native 9000 冲突
+  #
+  # ⚠ 镜像来源：MinIO 官方社区镜像已从 Docker Hub / quay.io 下架（当前 404/401），
+  #   默认改用仍可匿名拉取的 Bitnami legacy 镜像（数据目录 /bitnami/minio/data）。
+  #   若改用自建镜像，请设置 MINIO_IMAGE 并确认数据目录挂载点一致。
+  # ---------------------------------------------------------------------------
+  minio:
+    image: ${MINIO_IMAGE:-bitnamilegacy/minio:2025.7.23-debian-12-r5}
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?请先复制 .env.example 为 .env 并设置 MINIO_SECRET_KEY}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${MINIO_API_HOST_PORT:-9002}:9000"
+      - "${MINIO_CONSOLE_HOST_PORT:-9003}:9001"
+    volumes:
+      - minio_data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - app-net
+
+  # ---------------------------------------------------------------------------
+  # FastAPI 后端：只读挂载 ./data，SQLite 索引缓存写入命名卷 backend_cache
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+    image: bingbingbing-backend:local
+    restart: unless-stopped
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${MYSQL_USER:-root}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请先复制 .env.example 为 .env 并设置 MYSQL_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-gy_meta}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      DATA_DIR: /app/data
+      NEWS_INDEX_DIR: /app/cache/news
+      INDICATOR_DB_PATH: /app/cache/indicator.db
+      CALENDAR_DB_PATH: /app/cache/calendar.db
+      TWITTER_DB_PATH: /app/cache/twitter.db
+      WECHAT_DB_PATH: /app/cache/wechat.db
+      FUTURES_DB_PATH: /app/cache/futures.db
+      ARK_API_KEY: ${ARK_API_KEY:-}
+      ARK_BASE_URL: ${ARK_BASE_URL:-https://ark.cn-beijing.volces.com/api/v3}
+      ARK_MODEL: ${ARK_MODEL:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${BACKEND_HOST_PORT:-8000}:8000"
+    volumes:
+      - ${DATA_HOST_DIR:-../data}:/app/data:ro
+      - backend_cache:/app/cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    networks:
+      - app-net
+
+  # ---------------------------------------------------------------------------
+  # 前端：nginx 托管构建产物，并把 /api/ 反向代理到 backend:8000（同源，无跨域）
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/}
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_HOST_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/index.html || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - app-net
+
+  # ---------------------------------------------------------------------------
+  # 可选：SQLite 索引初始化（--profile init，可重复执行）。
+  # 把 data/ 下的 Excel/CSV 导入 backend 使用的 5 个索引库，否则
+  # 指标 / 日历 / 公众号 / Twitter / 期货接口会返回 500（库内无表）。
+  # ---------------------------------------------------------------------------
+  data-init:
+    profiles: ["init"]
+    build:
+      context: ./backend
+    image: bingbingbing-backend:local
+    environment:
+      DATA_DIR: /app/data
+      INDICATOR_DB_PATH: /app/cache/indicator.db
+      CALENDAR_DB_PATH: /app/cache/calendar.db
+      TWITTER_DB_PATH: /app/cache/twitter.db
+      WECHAT_DB_PATH: /app/cache/wechat.db
+      FUTURES_DB_PATH: /app/cache/futures.db
+    volumes:
+      - ${DATA_HOST_DIR:-../data}:/app/data:ro
+      - backend_cache:/app/cache
+      - ./docker/data-init:/init:ro
+    entrypoint: ["sh", "/init/init-sqlite.sh"]
+    networks:
+      - app-net
+
+  # ---------------------------------------------------------------------------
+  # 可选：建表初始化（--profile init）。默认不随 up 启动。
+  # 已有表则跳过；ALLOW_REINIT=1 才执行含 DROP TABLE 的重建式 DDL。
+  # ---------------------------------------------------------------------------
+  db-init:
+    image: ${MYSQL_IMAGE:-mysql:8.0}
+    profiles: ["init"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${MYSQL_USER:-root}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请先复制 .env.example 为 .env 并设置 MYSQL_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-gy_meta}
+      ALLOW_REINIT: ${ALLOW_REINIT:-0}
+    volumes:
+      - ./data‑etl/sql:/sql:ro
+      - ./docker/db-init:/db-init:ro
+    entrypoint: ["sh", "/db-init/mysql-init.sh"]
+    networks:
+      - app-net
+
+  clickhouse-init:
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:24.8}
+    profiles: ["init"]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "9000"
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?请先复制 .env.example 为 .env 并设置 CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-gy_dw}
+      ALLOW_REINIT: ${ALLOW_REINIT:-0}
+    volumes:
+      - ./data‑etl/sql:/sql:ro
+      - ./docker/db-init:/db-init:ro
+    entrypoint: ["sh", "/db-init/clickhouse-init.sh"]
+    networks:
+      - app-net
+
+  # ---------------------------------------------------------------------------
+  # 可选：ETL 批处理（--profile etl）。需先完成 init，并且宿主机 ./data 存在。
+  # ---------------------------------------------------------------------------
+  etl:
+    profiles: ["etl"]
+    build:
+      context: ./data‑etl
+    depends_on:
+      mysql:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${MYSQL_USER:-root}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请先复制 .env.example 为 .env 并设置 MYSQL_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-gy_meta}
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "9000"
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?请先复制 .env.example 为 .env 并设置 CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-gy_dw}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?请先复制 .env.example 为 .env 并设置 MINIO_SECRET_KEY}
+      MINIO_BUCKET: ${MINIO_BUCKET:-research-reports}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ${DATA_HOST_DIR:-../data}:/app/data:ro
+    networks:
+      - app-net
+
+volumes:
+  mysql_data:
+  clickhouse_data:
+  minio_data:
+  backend_cache:
+
+networks:
+  app-net:
+    driver: bridge

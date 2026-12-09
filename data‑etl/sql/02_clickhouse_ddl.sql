@@ -7,9 +7,12 @@
 --   DWS  汇总层  - 面向看板的轻度聚合
 -- 研报正文不入库（存 MinIO），研报元数据索引入 MySQL gy_meta.report_index。
 -- 执行：先执行本文件建库建表，再运行 ETL；ETL 完成后由 run_all.py 刷新 DWS。
+-- ⚠ 安全提示：本文件使用 DROP TABLE IF EXISTS，属“重建式”初始化，重复执行会清空已有数据。
+--   容器部署请改用 docker/db-init/clickhouse-init.sh：已有表默认跳过，需 ALLOW_REINIT=1 才执行重建。
 -- =============================================================================
 
 CREATE DATABASE IF NOT EXISTS gy_dw;
+USE gy_dw;
 
 -- =============================================================================
 -- ODS 贴源层

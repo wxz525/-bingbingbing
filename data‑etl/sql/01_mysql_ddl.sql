@@ -3,6 +3,8 @@
 -- 数据库：gy_meta  用途：保存元数据、研报索引、数据源清单、ETL 批次日志
 -- 研报正文不入库，仅在 report_index 保存 MinIO 对象路径索引。
 -- 执行顺序：先建库建表，再运行 scripts/ 下的 ETL。
+-- ⚠ 安全提示：本文件使用 DROP TABLE IF EXISTS，属“重建式”初始化，重复执行会清空已有数据。
+--   容器部署请改用 docker/db-init/mysql-init.sh：已有表默认跳过，需 ALLOW_REINIT=1 才执行重建。
 -- =============================================================================
 
 CREATE DATABASE IF NOT EXISTS gy_meta DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

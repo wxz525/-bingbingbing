@@ -54,7 +54,11 @@ cp .env.example .env
 #    确保项目根目录存在 ./data，内含 目标资产价格变量/、指标集1_数据.xlsx、新闻/ 等
 
 # 3. 准备中间件并建库建表
-#    仓库不再提供 docker-compose，请自行部署 MySQL / ClickHouse / MinIO，并让 .env 指向对应地址
+#    仓库根目录提供 docker-compose.yml：
+#    docker compose up -d
+#    docker compose --profile init run --rm db-init
+#    docker compose --profile init run --rm clickhouse-init
+#    （建表脚本含 DROP TABLE，容器化执行默认跳过已有表；详见根 README）
 mysql -h 127.0.0.1 -u root -p < data-etl/sql/01_mysql_ddl.sql
 clickhouse-client --multiquery < data-etl/sql/02_clickhouse_ddl.sql
 

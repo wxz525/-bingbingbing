@@ -147,7 +147,7 @@ docker compose up -d --build        # 改代码后重建
 | `port is already allocated` | 宿主机端口被占用（本机已装 MySQL 时 3306 常见）。改 `.env` 的 `MYSQL_HOST_PORT` / `FRONTEND_HOST_PORT` 等映射端口 |
 | 前端页面能开但接口 502 | backend 未就绪或已退出：`docker compose logs backend`、`docker compose ps`；确认 `backend` 健康后重试 |
 | 市场行情/研报/指标/日历/公众号/Twitter/期货页面报错、接口空或 500 | 未初始化 SQLite 索引（库内无表）。执行 `docker compose --profile init run --rm data-init`，脚本幂等可重复执行 |
-| `data-init` 报 `OSError: [Errno 5] Input/output error`（研报目录） | Docker Desktop 文件共享无法读取含「文件名超过 255 字节」的目录（`data/全球资金信息摘要` 中有 3 个超长文件名）。脚本会继续导入其余索引；可 `SKIP_REPORTS=1` 跳过研报，或把该目录打包后在容器内解压再执行 `python -m app.scripts.import_reports` |
+| `data-init` 研报步骤打印「目录枚举不完整」或跳过若干文件 | Docker Desktop 的 Windows 绑定挂载在目录内存在超过 255 字节的文件名时，目录枚举返回 EIO。导入脚本会自动改用 `summaries_tags.json` 的文件名清单补齐，跳过项多为文件名超过 255 字节（Linux `NAME_MAX`）的文件（本数据集 2 个），容器内按路径也无法读取；其余研报正常导入且退出码为 0。如需全部收录，请在宿主机把这两个文件重命名到 ≤255 字节后重跑 |
 | 页面无数据、接口返回空数组 | `DATA_HOST_DIR` 未指向真实数据目录，或目录结构不符；`docker compose exec backend ls /app/data` 检查 |
 | 首次打开资讯页很慢 | `新闻/无标题.csv` 与 31 MB 的 `科技.csv` 会在后台构建 SQLite 索引（`backend_cache` 卷），构建完成后恢复正常 |
 | `db-init` 提示“跳过建表” | 属预期保护：表已存在。确需重建用 `ALLOW_REINIT=1` |

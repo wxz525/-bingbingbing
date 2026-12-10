@@ -164,3 +164,49 @@ def test_import_rollback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         import_reports(db, data_dir)
 
     assert SummaryRepository(db)._load() == []
+
+
+def test_import_manifest_fallback_when_walk_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """目录枚举返回 EIO（Docker Desktop 超长文件名）时，按 summaries_tags.json 清单补齐。"""
+    data_dir = tmp_path / "reports"
+    write_report(data_dir, "2024-05-01-机构A-标题一.md", "内容一")
+    write_report(data_dir, "2024-05-02-机构B-标题二.md", "内容二")
+    (data_dir / "summaries_tags.json").write_text(
+        '{"2024-05-01-机构A-标题一.md": {}, "2024-05-02-机构B-标题二.md": {}}', encoding="utf-8"
+    )
+
+    def broken_walk(root: str, onerror=None, **kwargs):
+        if onerror is not None:
+            onerror(OSError(5, "Input/output error", str(root)))
+        return iter(())
+
+    monkeypatch.setattr("app.scripts.import_reports.os.walk", broken_walk)
+
+    result = import_reports(tmp_path / "reports.db", data_dir)
+
+    assert result["used_manifest"] is True
+    assert len(result["enumeration_errors"]) == 1
+    assert result["file_count"] == 2
+    assert result["imported"] == 2
+
+
+def test_import_skips_unreadable_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """单个文件不可读（如文件名超过 NAME_MAX）时跳过并记录，其余文件正常导入。"""
+    data_dir = tmp_path / "reports"
+    write_report(data_dir, "2024-05-01-机构A-正常.md", "正常内容")
+    write_report(data_dir, "2024-05-02-机构B-超长.md", "超长文件名内容")
+
+    original = Path.read_bytes
+
+    def read_bytes(self: Path) -> bytes:
+        if self.name.endswith("超长.md"):
+            raise OSError(36, "File name too long")
+        return original(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+    result = import_reports(tmp_path / "reports.db", data_dir)
+
+    assert result["imported"] == 1
+    assert result["skipped"] == 1
+    assert "读取失败" in result["skipped_samples"][0]

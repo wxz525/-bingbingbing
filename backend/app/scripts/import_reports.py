@@ -12,8 +12,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sqlite3
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -50,6 +52,41 @@ def load_tags(data_dir: Path) -> dict[str, dict]:
         return {}
 
 
+def collect_markdown_files(
+    data_dir: Path, tags: dict[str, dict]
+) -> tuple[list[Path], list[str], bool]:
+    """收集待导入的 .md 文件，返回 (文件列表, 枚举错误, 是否用清单兜底)。
+
+    正常情况下直接遍历目录。Docker Desktop 的 Windows 绑定挂载在目录内存在超过
+    255 字节的文件名时，整个目录的 getdents 会返回 EIO，遍历只能看到部分文件；
+    此时按 summaries_tags.json 已记录的文件名清单补齐（按已知路径打开短文件名不受影响）。
+    """
+    paths: list[Path] = []
+    errors: list[str] = []
+
+    def on_error(error: OSError) -> None:
+        errors.append(f"{getattr(error, 'filename', data_dir)}: {error}")
+
+    for root, _dirs, names in os.walk(data_dir, onerror=on_error):
+        for name in names:
+            if name.endswith(".md"):
+                paths.append(Path(root) / name)
+
+    used_manifest = False
+    if errors:
+        seen = {path.relative_to(data_dir).as_posix() for path in paths}
+        added = 0
+        for name in tags:
+            if not name.endswith(".md") or name in seen:
+                continue
+            paths.append(data_dir / name)
+            added += 1
+        used_manifest = added > 0
+
+    paths.sort(key=lambda path: path.relative_to(data_dir).as_posix())
+    return paths, errors, used_manifest
+
+
 def import_reports(db_path: Path, data_dir: Path) -> dict[str, object]:
     repository = SummaryRepository(db_path)
     repository.init_schema()
@@ -58,7 +95,7 @@ def import_reports(db_path: Path, data_dir: Path) -> dict[str, object]:
         raise FileNotFoundError(f"研报目录不存在: {data_dir}")
 
     tags = load_tags(data_dir)
-    files = sorted(data_dir.rglob("*.md"))
+    files, enumeration_errors, used_manifest = collect_markdown_files(data_dir, tags)
 
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -161,6 +198,8 @@ def import_reports(db_path: Path, data_dir: Path) -> dict[str, object]:
         "imported": imported,
         "skipped": skipped,
         "skipped_samples": skipped_samples,
+        "enumeration_errors": enumeration_errors,
+        "used_manifest": used_manifest,
         "files": file_stats,
     }
 
@@ -184,8 +223,19 @@ def main() -> None:
     print(f"扫描文件数: {result['file_count']}")
     print(f"成功导入数: {result['imported']}")
     print(f"跳过数:     {result['skipped']}")
+    if result["enumeration_errors"]:  # type: ignore[union-attr]
+        fallback = "已按 summaries_tags.json 清单补全" if result["used_manifest"] else "缺少 summaries_tags.json，无法补全"
+        print(f"目录枚举不完整（绑定挂载对超长文件名目录返回 EIO），{fallback}:")
+        for error in result["enumeration_errors"]:  # type: ignore[union-attr]
+            print(f"  - {error}")
     for sample in result["skipped_samples"]:  # type: ignore[union-attr]
         print(f"  - {sample}")
+    if result["skipped"]:
+        print("提示：跳过项多为文件名超过 255 字节（Linux NAME_MAX）的文件，容器内按路径也无法读取；如需收录，请在宿主机重命名后重试")
+
+    incomplete = result["imported"] == 0 or (result["enumeration_errors"] and not result["used_manifest"])
+    if incomplete and (result["file_count"] or result["enumeration_errors"]):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

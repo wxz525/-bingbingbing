@@ -59,5 +59,41 @@ export interface PipelineAlert {
 
 export interface PipelineAlertListResponse {
   items: PipelineAlert[]
+  /** 全库事件总数，不受筛选影响 */
   total: number
+  /** 当前筛选条件的事件数 */
+  filtered_total: number
+  offset: number
+  range: PipelineAlertRange
+  summary: PipelineAlertSummary
+}
+
+export interface PipelineAlertRange {
+  min_date: string | null
+  max_date: string | null
+  latest_date: string | null
+  assets: string[]
+  /** 最近有数据的交易日（按日期倒序），用于「近 N 个交易日」口径 */
+  trading_dates: string[]
+}
+
+export interface PipelineAlertAssetStat {
+  asset: string
+  count: number
+  high: number
+  latest_date: string | null
+}
+
+export interface PipelineAlertSummary {
+  high: number
+  warning: number
+  /** 受影响资产数（不含市场级的 MARKET） */
+  assets: number
+  days: number
+  by_rule: Record<string, number>
+  top_assets: PipelineAlertAssetStat[]
+  peak_date: string | null
+  peak_count: number
+  /** 前一等长区间的同条件事件数；基准不足时为 null */
+  previous_total: number | null
 }

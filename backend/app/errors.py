@@ -72,6 +72,26 @@ class PipelineUnknownAsset(ApiError):
         )
 
 
+class PipelineInvalidDateRange(ApiError):
+    def __init__(self, field_errors: dict[str, str]) -> None:
+        super().__init__(
+            400,
+            "PIPELINE_INVALID_DATE_RANGE",
+            "日期范围不合法，请检查起始日期与结束日期",
+            field_errors,
+        )
+
+
+class PipelineRangeTooLarge(ApiError):
+    def __init__(self, max_days: int) -> None:
+        super().__init__(
+            400,
+            "PIPELINE_RANGE_TOO_LARGE",
+            f"查询区间不能超过 {max_days} 天",
+            {"end_date": f"起止日期跨度超过 {max_days} 天"},
+        )
+
+
 def error_content(code: str, message: str, field_errors: dict[str, str] | None = None) -> dict[str, Any]:
     return {
         "code": code,

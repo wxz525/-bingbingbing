@@ -2,20 +2,27 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { listMarketAssets } from '@/api/market'
+import { fetchAlerts } from '@/api/pipeline'
+import AlertSummaryBar from '@/components/AlertSummaryBar.vue'
+import AlertWorkspacePanel from '@/components/AlertWorkspacePanel.vue'
 import MarketAlertPopover from '@/components/MarketAlertPopover.vue'
 import MarketStatePanel from '@/components/MarketStatePanel.vue'
-import { useMarketAlertLink } from '@/composables/useMarketAlertLink'
 import {
-  LEVEL_LABEL,
+  useMarketAlertLink,
+  type AlertTypeKey,
+  type MarketAlertRecord,
+} from '@/composables/useMarketAlertLink'
+import {
   assets as riskAssets,
-  events as riskEvents,
   errorMessage as riskError,
+  events as riskEvents,
   loadAll as loadRiskEvents,
   loading as riskLoading,
 } from '@/composables/useMarketRiskEvents'
 import { useMarketSocket } from '@/composables/useMarketSocket'
 import type { MarketAsset } from '@/types/market'
-import type { AlertLevel, MarketAlertRecord } from '@/composables/useMarketAlertLink'
+import type { PipelineAlert } from '@/types/pipeline'
+import { mergeAlertSources, type WorkspaceAlert } from '@/utils/alertWorkspace'
 import MarketDashboardView from '@/views/MarketDashboardView.vue'
 import RiskMonitorView from '@/views/RiskMonitorView.vue'
 
@@ -32,6 +39,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (event: 'update:view', view: MonitorView): void
   (event: 'open-research', key: string | null): void
+  (event: 'asset-change', name: string): void
 }>()
 
 const TABS: { key: MonitorView; label: string; hint: string }[] = [
@@ -43,10 +51,13 @@ function selectTab(key: MonitorView): void {
   emit('update:view', key)
 }
 
-const { status, attempt, alerts, quotes, pipelineState, pipelineAlerts, subscribe } = useMarketSocket()
+const ADMIN_ALERT_LIMIT = 50
+
+const { status, attempt, alerts, quotes, pipelineState, subscribe } = useMarketSocket()
 const { selectedAlert, locateStatus, locateMessage, selectAlert } = useMarketAlertLink()
 
 const assets = ref<MarketAsset[]>([])
+const pipelineAlerts = ref<PipelineAlert[]>([])
 const popoverVisible = ref(false)
 
 // 行情数据基于历史日频（最新一根日线），不描述为“实时”。
@@ -63,85 +74,19 @@ const liveLabel = computed(() => {
   }
 })
 
-const LEVEL_RANK: Record<AlertLevel, number> = {
-  high: 3,
-  elevated: 2,
-  warning: 1,
-  watch: 0,
-}
-
 /**
- * 聚合两类真实异动：WebSocket 价格异动（|change_pct| ≥ 阈值）与
- * 风险监测模块的滚动波动率异常。排序：风险等级优先，其次触发日期倒序。
+ * 右上角「异动监测」悬浮窗的唯一数据归并入口：
+ * 落库预警（权威）+ WebSocket 价格异动 + 本地滚动波动率事件，按业务键去重后排序。
+ * 被落库版本覆盖的即时/本地记录不会重复出现。
  */
-const alertRecords = computed<MarketAlertRecord[]>(() => {
-  const assetByName = new Map(assets.value.map((asset) => [asset.name, asset]))
-
-  const socketRecords: MarketAlertRecord[] = alerts.value
-    .map((alert): MarketAlertRecord => {
-      const quote = quotes.value[alert.name]
-      const asset = assetByName.get(alert.name)
-      const triggerDate = quote?.date ?? asset?.end_date ?? ''
-      return {
-        id: `price:${alert.name}:${triggerDate}`,
-        source: 'socket',
-        assetName: alert.name,
-        windCode: asset?.wind_code ?? null,
-        category: asset?.category ?? quote?.category ?? null,
-        typeKey: 'price',
-        typeLabel: '价格异动',
-        level: 'warning',
-        levelLabel: '异动',
-        triggerValue: alert.change_pct,
-        triggerValueLabel: `${alert.change_pct >= 0 ? '+' : ''}${alert.change_pct.toFixed(2)}%`,
-        threshold: alert.threshold,
-        thresholdLabel: `${alert.threshold.toFixed(2)}%`,
-        triggerDate,
-        message: alert.message,
-      }
-    })
-    .filter((record) => record.triggerDate !== '')
-
-  const riskRecords: MarketAlertRecord[] = riskEvents.value.map((event): MarketAlertRecord => {
-    const riskAsset = riskAssets.value.find((item) => item.name === event.asset)
-    const asset = assetByName.get(event.asset)
-    const days = event.days
-    return {
-      id: `risk:${event.id}`,
-      source: 'risk',
-      assetName: event.asset,
-      windCode: riskAsset?.windCode ?? asset?.wind_code ?? null,
-      category: event.category,
-      typeKey: 'volatility',
-      typeLabel: '波动率异常',
-      level: event.level,
-      levelLabel: LEVEL_LABEL[event.level],
-      triggerValue: event.peakValue,
-      triggerValueLabel: `${(event.peakValue * 100).toFixed(1)}%`,
-      threshold: event.threshold,
-      thresholdLabel: `${(event.threshold * 100).toFixed(1)}%`,
-      triggerDate: event.peakDate,
-      message: `滚动波动率高于历史 90% 分位${days > 1 ? `，连续 ${days} 个交易日` : ''}`,
-      startDate: event.startDate,
-      endDate: event.endDate,
-      days,
-    }
-  })
-
-  return [...socketRecords, ...riskRecords].sort((left, right) => {
-    const rank = LEVEL_RANK[right.level] - LEVEL_RANK[left.level]
-    if (rank !== 0) {
-      return rank
-    }
-    if (left.triggerDate < right.triggerDate) {
-      return 1
-    }
-    if (left.triggerDate > right.triggerDate) {
-      return -1
-    }
-    return 0
-  })
-})
+const alertRecords = computed<MarketAlertRecord[]>(() =>
+  mergeAlertSources({
+    pipeline: pipelineAlerts.value,
+    socket: alerts.value,
+    quotes: quotes.value,
+    riskEvents: riskEvents.value,
+  }),
+)
 
 const total = computed(() => alertRecords.value.length)
 
@@ -165,13 +110,59 @@ const popoverError = computed(() =>
   riskError.value && alertRecords.value.length === 0 ? riskError.value : null,
 )
 
+function ruleTypeKey(rule: string): AlertTypeKey {
+  switch (rule) {
+    case 'VOL_SPIKE':
+      return 'volatility'
+    case 'DRAWDOWN':
+      return 'drawdown'
+    case 'STATE_SHIFT':
+      return 'state'
+    default:
+      return 'price'
+  }
+}
+
 function onSelectAlert(record: MarketAlertRecord): void {
+  if (record.isMarket) {
+    return
+  }
   selectAlert(record)
+  emit('asset-change', record.assetName)
   selectTab('market')
+}
+
+/** 工作区预警行 → 行情走势定位；市场级事件没有资产，面板已禁止点击。 */
+function onLocate(alert: WorkspaceAlert): void {
+  if (alert.isMarket) {
+    return
+  }
+  const asset = assets.value.find((item) => item.name === alert.asset)
+  selectAlert({
+    id: alert.id,
+    assetName: alert.asset,
+    windCode: asset?.wind_code ?? null,
+    triggerDate: alert.date,
+    typeKey: ruleTypeKey(alert.rule),
+    triggerValue: alert.value ?? 0,
+    threshold: alert.threshold ?? 0,
+  })
+  emit('asset-change', alert.asset)
+  selectTab('market')
+}
+
+async function loadPipelineAlerts(): Promise<void> {
+  try {
+    const response = await fetchAlerts({ limit: ADMIN_ALERT_LIMIT, order: 'risk' })
+    pipelineAlerts.value = response.items
+  } catch {
+    // 悬浮窗保持已有数据；工作区面板会独立展示错误与重试。
+  }
 }
 
 function retryLoad(): void {
   void loadRiskEvents()
+  void loadPipelineAlerts()
 }
 
 onMounted(async () => {
@@ -184,6 +175,7 @@ onMounted(async () => {
     // 行情接口不可用时保持未订阅状态，页面其余数据仍按 REST 加载。
   }
   void loadRiskEvents()
+  void loadPipelineAlerts()
 })
 </script>
 
@@ -210,7 +202,7 @@ onMounted(async () => {
             v-if="liveLabel"
             class="monitor__live"
             :class="`monitor__live--${status}`"
-            :title="total ? `共 ${total} 条异动（价格异动 / 波动率异常）` : '当前监测范围内暂无异动'"
+            :title="total ? `共 ${total} 条异动（落库预警 / 价格异动 / 波动率异常）` : '当前监测范围内暂无异动'"
           >
             <span class="monitor__live-dot" aria-hidden="true"></span>
             <span class="monitor__live-text">{{ liveLabel }}</span>
@@ -219,8 +211,6 @@ onMounted(async () => {
         </template>
       </MarketAlertPopover>
     </header>
-
-    <MarketStatePanel :live-state="pipelineState" :live-alerts="pipelineAlerts" />
 
     <nav class="monitor__tabs" aria-label="市场监控子栏目">
       <button
@@ -235,17 +225,32 @@ onMounted(async () => {
       </button>
     </nav>
 
-    <div v-show="props.view === 'market'">
+    <div v-show="props.view === 'market'" class="monitor__market">
+      <AlertSummaryBar />
       <MarketDashboardView :initial-asset="props.initialAsset" @open-research="emit('open-research', $event)" />
+      <AlertWorkspacePanel
+        :selected-id="selectedAlert ? selectedAlert.id : null"
+        :locate-status="locateStatus"
+        :locate-message="locateMessage"
+        @locate="onLocate"
+      />
     </div>
     <div v-if="props.view === 'risk'">
       <RiskMonitorView />
     </div>
+
+    <MarketStatePanel :live-state="pipelineState" />
   </div>
 </template>
 
 <style scoped>
 .monitor {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.monitor__market {
   display: flex;
   flex-direction: column;
   gap: 20px;

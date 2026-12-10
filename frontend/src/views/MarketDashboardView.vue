@@ -1089,8 +1089,14 @@ onMounted(() => {
     flex-direction: column;
   }
 
+  /* 窄屏优先展示行情图，资产列表下移到图表之后 */
+  .market-view__content {
+    order: 1;
+  }
+
   .market-view__aside {
     flex: none;
+    order: 2;
   }
 
   .market-view__assets {

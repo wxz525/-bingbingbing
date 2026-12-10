@@ -2,19 +2,17 @@
 import { computed, onMounted, ref, watch } from 'vue'
 
 import { ApiRequestError } from '@/api/http'
-import { fetchAlerts, fetchLatestState } from '@/api/pipeline'
-import type { PipelineAlert, PipelineState } from '@/types/pipeline'
+import { fetchLatestState } from '@/api/pipeline'
+import type { PipelineState } from '@/types/pipeline'
 
 const props = withDefaults(
   defineProps<{
     liveState?: PipelineState | null
-    liveAlerts?: PipelineAlert[]
   }>(),
-  { liveState: null, liveAlerts: () => [] },
+  { liveState: null },
 )
 
 const state = ref<PipelineState | null>(null)
-const alerts = ref<PipelineAlert[]>([])
 const loading = ref(false)
 const error = ref('')
 
@@ -37,12 +35,6 @@ const assetRows = computed(() =>
 
 const TREND_LABELS: Record<string, string> = { bull: '上行', range: '震荡', bear: '下行', mixed: '分化' }
 const VOL_LABELS: Record<string, string> = { high: '高波动', mid: '中波动', low: '低波动', mixed: '分化' }
-const RULE_LABELS: Record<string, string> = {
-  PRICE_MOVE: '价格异动',
-  VOL_SPIKE: '波动率抬升',
-  DRAWDOWN: '深度回撤',
-  STATE_SHIFT: '状态切换',
-}
 
 const computedAtText = computed(() => {
   const value = state.value?.computed_at
@@ -52,10 +44,6 @@ const computedAtText = computed(() => {
 function percent(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined) return '--'
   return `${value >= 0 ? '+' : ''}${(value * 100).toFixed(digits)}%`
-}
-
-function levelClass(level: string): string {
-  return level === 'high' ? 'state-panel__alert--high' : 'state-panel__alert--warning'
 }
 
 async function load(): Promise<void> {
@@ -70,8 +58,6 @@ async function load(): Promise<void> {
       }
       state.value = null
     }
-    const alertResponse = await fetchAlerts(8)
-    alerts.value = alertResponse.items
   } catch (err) {
     error.value = err instanceof ApiRequestError ? err.message : '市场状态加载失败'
   } finally {
@@ -83,12 +69,6 @@ watch(
   () => props.liveState,
   (value) => {
     if (value) state.value = value
-  },
-)
-watch(
-  () => props.liveAlerts,
-  (value) => {
-    if (value && value.length) alerts.value = value.slice(0, 8)
   },
 )
 
@@ -181,28 +161,11 @@ onMounted(load)
             </table>
           </div>
         </div>
-
-        <div class="state-panel__block">
-          <h3 class="state-panel__subtitle">最新预警（{{ alerts.length }}）</h3>
-          <p v-if="!alerts.length" class="state-panel__empty state-panel__empty--inline">
-            当前窗口内没有触发预警
-          </p>
-          <ul v-else class="state-panel__alerts">
-            <li v-for="alert in alerts" :key="alert.id" class="state-panel__alert" :class="levelClass(alert.level)">
-              <div class="state-panel__alert-head">
-                <span class="state-panel__alert-rule">{{ RULE_LABELS[alert.rule] ?? alert.rule }}</span>
-                <span class="state-panel__alert-level">{{ alert.level === 'high' ? '高' : '提示' }}</span>
-                <span class="state-panel__alert-date">{{ alert.trade_date }}</span>
-              </div>
-              <p class="state-panel__alert-text">{{ alert.message }}</p>
-            </li>
-          </ul>
-        </div>
       </div>
 
       <footer class="state-panel__footer">
         <span>数据截至 {{ state.trade_date }} · 状态计算于 {{ computedAtText }}</span>
-        <span>新预警经 WebSocket 实时推送</span>
+        <span>预警事件统一在上方「预警与风险」工作区查看</span>
       </footer>
     </template>
   </section>
@@ -319,15 +282,9 @@ onMounted(load)
 
 .state-panel__grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   margin-top: 18px;
-}
-
-@media (max-width: 1024px) {
-  .state-panel__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .state-panel__subtitle {
@@ -375,52 +332,6 @@ onMounted(load)
 
 .state-panel__table .is-down {
   color: var(--down);
-}
-
-.state-panel__alerts {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  max-height: 320px;
-  overflow: auto;
-  list-style: none;
-}
-
-.state-panel__alert {
-  padding: 8px 10px;
-  border-left: 3px solid var(--warn);
-  border-radius: var(--radius-control);
-  background: var(--bg-panel);
-}
-
-.state-panel__alert--high {
-  border-left-color: var(--danger);
-}
-
-.state-panel__alert-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-aux);
-  color: var(--text-muted);
-}
-
-.state-panel__alert-rule {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.state-panel__alert-date {
-  margin-left: auto;
-}
-
-.state-panel__alert-text {
-  margin: 4px 0 0;
-  font-size: var(--fs-aux);
-  line-height: 1.5;
-  color: var(--text-secondary);
 }
 
 .state-panel__footer {

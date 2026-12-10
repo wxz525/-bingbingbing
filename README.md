@@ -314,6 +314,32 @@ market.db(行情) ──读──▶ PipelineWorker(后台线程)
 `demo.py`（可复现演示数据）。前端新增 `components/MarketStatePanel.vue`、`api/pipeline.ts`、
 `types/pipeline.ts`，并在 `useMarketSocket` 中解析 `pipeline` 帧。
 
+#### 预警查询接口（复用并扩展 `/api/v1/pipeline/alerts`）
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `start_date` / `end_date` | `YYYY-MM-DD` | 起止日期（含端点）；与 `trade_date` 可同时使用 |
+| `trade_date` | `YYYY-MM-DD` | 单日快捷筛选（兼容旧调用） |
+| `level` | `warning` / `high` | 风险级别 |
+| `asset` | string | 资产名（`scope`）精确过滤；市场级事件为 `MARKET` |
+| `rule` | `PRICE_MOVE` / `VOL_SPIKE` / `DRAWDOWN` / `STATE_SHIFT` | 规则 |
+| `limit` / `offset` | int | 分页，`limit ≤ 500`（默认 50） |
+| `order` | `date` / `risk` | 默认日期倒序；`risk` 为风险级别优先、再日期倒序 |
+
+响应在原有 `items/total` 上增加：`filtered_total`（当前筛选数；`total` 始终是全库数）、
+`range`（`min_date/max_date/latest_date/assets/trading_dates`，来自库内真实日期，前端据此限制可选日期）、
+`summary`（`high/warning/assets/days/by_rule/top_assets/peak_date/peak_count/previous_total` 服务端聚合）。
+日期校验：格式非法、`start_date > end_date`、跨度超过 1830 天分别返回
+`400 PIPELINE_INVALID_DATE_RANGE` / `400 PIPELINE_RANGE_TOO_LARGE`。筛选命中
+`(scope, trade_date)`、`(level, trade_date)` 与原有 `(trade_date DESC, id DESC)` 索引，聚合在 SQL 内完成，
+不会把全量历史事件拉到浏览器。
+
+前端「市场监控」页默认展示行情走势，其上方是紧凑的「预警与风险」概况（事件总数/级别/资产/最高风险日等），
+展开后可切换单日/区间、近 7/30/100 个有数据交易日、自定义起止、级别与资产筛选；点击事件行会切到行情走势并
+定位到触发日期，定位失败会给出提示。筛选状态写入 URL query（`alertMode`/`from`/`to`/`level`/`scope`；
+栏目为 `section`/`view`/`asset`），刷新可恢复、链接可分享、支持前进后退。右上角「异动监测」悬浮窗保留，
+其数据由落库预警、WebSocket 价格异动与本地滚动波动率事件按业务键（`rule|scope|trade_date`）合并去重。
+
 #### 为什么不引入 Kafka / Flink
 
 1. **数据规模不匹配**：39 个资产 × 约 3000 个交易日 ≈ 12 万行，日增量 39 行。Kafka broker 与
@@ -387,11 +413,11 @@ docker compose exec backend python -m app.pipeline.demo            # 写入演�
 docker compose exec backend python -m app.pipeline.demo --clean    # 清理
 ```
 
-前端：打开 http://localhost:8080 「市场监控」页顶部的「市场状态识别」面板**只读展示**，没有任何
-提交/回放按钮；数据由后台定时评估产生，展示共识度、20 日广度、各资产特征/状态、最新预警与
-「状态计算于」时间。WS 已连接时，每个推送周期会额外收到 `pipeline` 帧用于实时刷新；首次评估完成前
-面板显示「等待后台首次评估最新行情」。演示数据只在命令行/接口层提供，不在页面暴露写入入口，
-避免误操作覆盖真实状态。
+前端：打开 http://localhost:8080 「市场监控」页默认是行情走势；图表上方为「预警与风险」工作区
+（概况 + 可展开的单日/区间筛选与紧凑事件列表），页面底部保留只读的「市场状态识别」面板。工作区与面板
+都没有任何提交/回放按钮，数据由后台定时评估产生；首次评估完成前显示「等待后台首次评估最新行情」。
+WS 已连接时，每个推送周期会额外收到 `pipeline` 帧用于实时刷新。演示数据只在命令行/接口层提供，不在页面
+暴露写入入口，避免误操作覆盖真实状态。
 
 #### 实测结果（本机 Docker Desktop / Windows，4 个 uvicorn worker）
 

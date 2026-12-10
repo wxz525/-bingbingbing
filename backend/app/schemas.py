@@ -434,9 +434,46 @@ class PipelineAlertItem(BaseModel):
     task_id: int | None = None
 
 
+class PipelineAlertAssetStat(BaseModel):
+    asset: str = Field(description="资产名（scope），已排除市场级的 MARKET")
+    count: int
+    high: int = Field(description="其中高风险条数")
+    latest_date: str | None = None
+
+
+class PipelineAlertSummary(BaseModel):
+    """当前筛选条件下的服务端聚合，与列表使用同一 WHERE 条件。"""
+
+    high: int
+    warning: int
+    assets: int = Field(description="受影响资产数（不含 MARKET）")
+    days: int = Field(description="涉及的有数据交易日数")
+    by_rule: dict[str, int] = Field(default_factory=dict)
+    top_assets: list[PipelineAlertAssetStat] = Field(default_factory=list)
+    peak_date: str | None = Field(default=None, description="事件最多的交易日")
+    peak_count: int = 0
+    previous_total: int | None = Field(
+        default=None, description="前一等长区间的同条件事件数；基准超出库内最早日期时为 null"
+    )
+
+
+class PipelineAlertRange(BaseModel):
+    """库内真实可查询范围，前端不得选到范围外日期。"""
+
+    min_date: str | None = None
+    max_date: str | None = None
+    latest_date: str | None = None
+    assets: list[str] = Field(default_factory=list)
+    trading_dates: list[str] = Field(default_factory=list, description="最近有数据的交易日（倒序）")
+
+
 class PipelineAlertListResponse(BaseModel):
     items: list[PipelineAlertItem]
-    total: int
+    total: int = Field(description="全库事件总数（不受筛选影响）")
+    filtered_total: int = Field(description="当前筛选条件的事件数")
+    offset: int = 0
+    range: PipelineAlertRange
+    summary: PipelineAlertSummary
 
 
 class PipelineDemoSeedResponse(BaseModel):

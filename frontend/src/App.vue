@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import logoDark from '@/assets/WANHUI_beige_dark.svg'
 import logoLight from '@/assets/WANHUI_beige_light.svg'
 import { useTheme } from '@/composables/useTheme'
+import { readUrlQuery, writeUrlQuery } from '@/utils/urlState'
 import MarketMonitorView from '@/views/MarketMonitorView.vue'
 import MarketOverviewView from '@/views/MarketOverviewView.vue'
 import NewsCenterView from '@/views/NewsCenterView.vue'
@@ -26,20 +27,52 @@ const { isDark, toggleTheme } = useTheme()
 
 const logoUrl = computed(() => (isDark.value ? logoDark : logoLight))
 
-const activeSection = ref<SectionKey>('overview')
+function sectionFromQuery(value: string | null): SectionKey {
+  const match = SECTIONS.find((item) => item.key === value)
+  return match ? match.key : 'overview'
+}
+
+const initialQuery = readUrlQuery()
+const initialSection = sectionFromQuery(initialQuery.get('section'))
+
+const activeSection = ref<SectionKey>(initialSection)
 /** 已访问过的栏目保持挂载，切换栏目时不丢失资产、区间与研究参数 */
-const mountedSections = ref<SectionKey[]>(['overview'])
-const monitorAsset = ref<string | null>(null)
+const mountedSections = ref<SectionKey[]>(
+  Array.from(new Set<SectionKey>(['overview', initialSection])),
+)
+const monitorAsset = ref<string | null>(initialQuery.get('asset'))
 const researchKey = ref<string | null>(null)
-const monitorView = ref<MonitorView>('market')
+const monitorView = ref<MonitorView>(initialQuery.get('view') === 'risk' ? 'risk' : 'market')
 const researchTab = ref<ResearchTab>('correlation')
 
-function go(section: SectionKey): void {
+/** 把栏目/视图/资产写入 URL query，刷新或分享链接后可恢复。 */
+function syncUrl(mode: 'push' | 'replace' = 'replace'): void {
+  writeUrlQuery(
+    {
+      section: activeSection.value,
+      view: monitorView.value,
+      asset: monitorAsset.value,
+    },
+    mode,
+  )
+}
+
+function activate(section: SectionKey): void {
   if (!mountedSections.value.includes(section)) {
     mountedSections.value = [...mountedSections.value, section]
   }
   activeSection.value = section
+}
+
+function go(section: SectionKey): void {
+  activate(section)
   window.scrollTo({ top: 0, behavior: 'auto' })
+  syncUrl('push')
+}
+
+function onAssetChange(name: string): void {
+  monitorAsset.value = name
+  syncUrl('replace')
 }
 
 function openAsset(name: string): void {
@@ -65,6 +98,24 @@ function openCorrelation(): void {
   researchTab.value = 'correlation'
   go('research')
 }
+
+function onPopState(): void {
+  const query = readUrlQuery()
+  activate(sectionFromQuery(query.get('section')))
+  monitorView.value = query.get('view') === 'risk' ? 'risk' : 'market'
+  monitorAsset.value = query.get('asset')
+}
+
+watch(monitorView, () => syncUrl('replace'))
+
+onMounted(() => {
+  window.addEventListener('popstate', onPopState)
+  syncUrl('replace')
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', onPopState)
+})
 </script>
 
 <template>
@@ -145,6 +196,7 @@ function openCorrelation(): void {
         <MarketMonitorView
           v-model:view="monitorView"
           :initial-asset="monitorAsset"
+          @asset-change="onAssetChange"
           @open-research="openResearch"
         />
       </section>

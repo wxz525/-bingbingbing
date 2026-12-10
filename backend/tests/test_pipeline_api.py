@@ -71,7 +71,23 @@ def test_empty_state_and_alerts(tmp_path):
 
     alerts = client.get(BASE + "/alerts")
     assert alerts.status_code == 200
-    assert alerts.json() == {"items": [], "total": 0}
+    body = alerts.json()
+    assert body["items"] == []
+    assert body["total"] == 0
+    assert body["filtered_total"] == 0
+    assert body["offset"] == 0
+    assert body["summary"]["high"] == 0
+    assert body["summary"]["warning"] == 0
+    assert body["summary"]["assets"] == 0
+    assert body["summary"]["days"] == 0
+    assert body["summary"]["previous_total"] is None
+    assert body["range"] == {
+        "min_date": None,
+        "max_date": None,
+        "latest_date": None,
+        "assets": [],
+        "trading_dates": [],
+    }
 
     states = client.get(BASE + "/states")
     assert states.status_code == 200
@@ -133,6 +149,142 @@ def test_full_flow_persists_state_and_alerts(tmp_path):
     history = client.get(BASE + "/states", params={"limit": 500}).json()["items"]
     assert len(history) == 120
     assert history[0]["trade_date"] > history[-1]["trade_date"]
+
+
+def test_alert_filters_summary_and_range(tmp_path):
+    client, store, _ = _client(tmp_path)
+    store.save_alerts(
+        [
+            _alert("2026-04-20", "PRICE_MOVE", "warning", "沪深300", 0.031, 0.03),
+            _alert("2026-04-20", "VOL_SPIKE", "high", "沪深300", 95.0, 90.0),
+            _alert("2026-04-21", "PRICE_MOVE", "high", "中证500", -0.052, 0.05),
+            _alert("2026-04-21", "STATE_SHIFT", "warning", "MARKET", 119.0, 0.0),
+            _alert("2026-04-22", "DRAWDOWN", "high", "中证500", -0.21, -0.2),
+        ]
+    )
+    store.save_state(
+        {
+            "trade_date": "2026-04-21",
+            "label": "bull_mid_vol",
+            "trend": "bull",
+            "vol_bucket": "mid",
+            "confidence": 0.8,
+            "breadth_20": 0.8,
+            "details": {},
+        }
+    )
+    store.save_state(
+        {
+            "trade_date": "2026-04-22",
+            "label": "bull_mid_vol",
+            "trend": "bull",
+            "vol_bucket": "mid",
+            "confidence": 0.9,
+            "breadth_20": 0.9,
+            "details": {},
+        }
+    )
+
+    body = client.get(
+        BASE + "/alerts", params={"start_date": "2026-04-20", "end_date": "2026-04-21"}
+    ).json()
+    assert body["total"] == 5
+    assert body["filtered_total"] == 4
+    assert len(body["items"]) == 4
+    assert body["summary"]["high"] == 2
+    assert body["summary"]["warning"] == 2
+    assert body["summary"]["assets"] == 2
+    assert body["summary"]["days"] == 2
+    assert body["summary"]["by_rule"] == {
+        "PRICE_MOVE": 2,
+        "VOL_SPIKE": 1,
+        "STATE_SHIFT": 1,
+    }
+    assert [item["asset"] for item in body["summary"]["top_assets"]][:2] == ["沪深300", "中证500"]
+    assert body["summary"]["peak_count"] == 2
+    # 前一等长区间（04-18~04-19）早于库内最早日期 04-20，不虚报基准
+    assert body["summary"]["previous_total"] is None
+    assert body["range"]["min_date"] == "2026-04-20"
+    assert body["range"]["max_date"] == "2026-04-22"
+    assert body["range"]["latest_date"] == "2026-04-22"
+    assert body["range"]["assets"] == ["中证500", "沪深300"]
+    assert body["range"]["trading_dates"] == ["2026-04-22", "2026-04-21"]
+
+    one_day = client.get(BASE + "/alerts", params={"trade_date": "2026-04-21"}).json()
+    assert one_day["filtered_total"] == 2
+    assert one_day["summary"]["days"] == 1
+    # 单日回顾的前一区间为 04-20，库内有可靠基准
+    assert one_day["summary"]["previous_total"] == 2
+
+    asset = client.get(BASE + "/alerts", params={"asset": "中证500"}).json()
+    assert asset["filtered_total"] == 2
+    assert {item["scope"] for item in asset["items"]} == {"中证500"}
+    assert asset["range"]["assets"] == ["中证500", "沪深300"]
+
+    high = client.get(BASE + "/alerts", params={"level": "high"}).json()
+    assert high["filtered_total"] == 3
+    assert all(item["level"] == "high" for item in high["items"])
+
+
+def test_alert_pagination_and_risk_order(tmp_path):
+    client, store, _ = _client(tmp_path)
+    store.save_alerts(
+        [
+            _alert("2026-04-20", "PRICE_MOVE", "warning", "沪深300", 0.031, 0.03),
+            _alert("2026-04-20", "VOL_SPIKE", "high", "沪深300", 95.0, 90.0),
+            _alert("2026-04-21", "PRICE_MOVE", "high", "中证500", -0.052, 0.05),
+        ]
+    )
+    first_page = client.get(BASE + "/alerts", params={"limit": 2, "order": "risk"}).json()
+    assert first_page["filtered_total"] == 3
+    assert len(first_page["items"]) == 2
+    assert first_page["items"][0]["level"] == "high"
+    assert first_page["items"][1]["level"] == "high"
+
+    second_page = client.get(
+        BASE + "/alerts", params={"limit": 2, "offset": 2, "order": "risk"}
+    ).json()
+    assert len(second_page["items"]) == 1
+    assert second_page["offset"] == 2
+
+
+def test_alert_invalid_date_range_rejected(tmp_path):
+    client, _, _ = _client(tmp_path)
+    reversed_range = client.get(
+        BASE + "/alerts", params={"start_date": "2026-04-22", "end_date": "2026-04-20"}
+    )
+    assert reversed_range.status_code == 400
+    assert reversed_range.json()["code"] == "PIPELINE_INVALID_DATE_RANGE"
+    assert "start_date" in reversed_range.json()["field_errors"]
+
+    calendar_invalid = client.get(BASE + "/alerts", params={"start_date": "2026-02-31"})
+    assert calendar_invalid.status_code == 400
+    assert calendar_invalid.json()["code"] == "PIPELINE_INVALID_DATE_RANGE"
+
+    too_large = client.get(
+        BASE + "/alerts", params={"start_date": "2000-01-01", "end_date": "2026-01-01"}
+    )
+    assert too_large.status_code == 400
+    assert too_large.json()["code"] == "PIPELINE_RANGE_TOO_LARGE"
+
+
+def _alert(
+    trade_date: str,
+    rule: str,
+    level: str,
+    scope: str,
+    value: float,
+    threshold: float,
+) -> dict[str, object]:
+    return {
+        "trade_date": trade_date,
+        "rule": rule,
+        "level": level,
+        "scope": scope,
+        "value": value,
+        "threshold": threshold,
+        "message": f"{scope} {rule} {trade_date}",
+    }
 
 
 def test_demo_seed_and_purge(tmp_path):

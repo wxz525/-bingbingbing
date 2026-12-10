@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,8 @@ from fastapi import APIRouter, Query, Request
 from app.errors import (
     ERROR_RESPONSES,
     ApiError,
+    PipelineInvalidDateRange,
+    PipelineRangeTooLarge,
     PipelineStateNotFound,
     PipelineTaskNotFound,
     PipelineUnknownAsset,
@@ -26,6 +29,8 @@ from app.pipeline.source import PipelineDataError, known_assets
 from app.pipeline.store import PipelineStore
 from app.schemas import (
     PipelineAlertListResponse,
+    PipelineAlertRange,
+    PipelineAlertSummary,
     PipelineDemoPurgeResponse,
     PipelineDemoSeedResponse,
     PipelineStateItem,
@@ -36,6 +41,9 @@ from app.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+# 单次查询的最大日历跨度（约 5 年）；防止前端误传超大区间导致全表扫描。
+MAX_ALERT_RANGE_DAYS = 1830
 
 pipeline_router = APIRouter(prefix="/api/v1/pipeline", tags=["pipeline"], responses=ERROR_RESPONSES)
 
@@ -58,6 +66,17 @@ def _core_assets(request: Request) -> list[str]:
 
 def _market_db(request: Request) -> Path:
     return Path(_settings(request).market_db_path)
+
+
+def _validate_date(value: str | None, field: str) -> str | None:
+    """正则已保证 YYYY-MM-DD 外形，这里再拦住 2026-02-31 这类日历非法值。"""
+    if not value:
+        return None
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError as exc:
+        raise PipelineInvalidDateRange({field: f"{value} 不是有效日期（YYYY-MM-DD）"}) from exc
+    return value
 
 
 def _validate_assets(request: Request, assets: list[str]) -> None:
@@ -125,12 +144,68 @@ def list_states(request: Request, limit: int = Query(default=30, ge=1, le=500)) 
 def list_alerts(
     request: Request,
     limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0, le=100000),
     level: str | None = Query(default=None, pattern="^(warning|high)$"),
     trade_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    start_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    asset: str | None = Query(default=None, max_length=64, description="按资产名（scope）精确过滤"),
+    rule: str | None = Query(
+        default=None, pattern="^(PRICE_MOVE|VOL_SPIKE|DRAWDOWN|STATE_SHIFT)$"
+    ),
+    order: str = Query(default="date", pattern="^(date|risk)$", description="date：日期倒序；risk：风险级别优先"),
 ) -> PipelineAlertListResponse:
+    """预警事件列表 + 服务端聚合 + 库内日期范围。
+
+    ``total`` 始终是全库总数，``filtered_total`` 才是当前筛选结果数，二者不可混用。
+    """
     store = _store(request)
-    items = store.list_alerts(limit=limit, trade_date=trade_date, level=level)
-    return PipelineAlertListResponse(items=items, total=store.count_alerts())
+    start = _validate_date(start_date, "start_date")
+    end = _validate_date(end_date, "end_date")
+    _validate_date(trade_date, "trade_date")
+    if start and end:
+        start_day = datetime.strptime(start, "%Y-%m-%d").date()
+        end_day = datetime.strptime(end, "%Y-%m-%d").date()
+        if start_day > end_day:
+            raise PipelineInvalidDateRange({"start_date": "起始日期不能晚于结束日期"})
+        if (end_day - start_day).days > MAX_ALERT_RANGE_DAYS:
+            raise PipelineRangeTooLarge(MAX_ALERT_RANGE_DAYS)
+
+    filters: dict[str, Any] = {
+        "trade_date": trade_date,
+        "start_date": start,
+        "end_date": end,
+        "level": level,
+        "asset": asset,
+        "rule": rule,
+    }
+    items = store.list_alerts(limit=limit, offset=offset, order=order, **filters)
+    summary = store.alert_summary(**filters)
+    bounds = store.alert_bounds()
+    return PipelineAlertListResponse(
+        items=items,
+        total=store.count_alerts(),
+        filtered_total=summary["total"],
+        offset=offset,
+        range=PipelineAlertRange(
+            min_date=bounds["min_date"],
+            max_date=bounds["max_date"],
+            latest_date=bounds["max_date"],
+            assets=summary["asset_names"],
+            trading_dates=store.trading_dates(),
+        ),
+        summary=PipelineAlertSummary(
+            high=summary["high"],
+            warning=summary["warning"],
+            assets=summary["assets"],
+            days=summary["days"],
+            by_rule=summary["by_rule"],
+            top_assets=summary["top_assets"],
+            peak_date=summary["peak_date"],
+            peak_count=summary["peak_count"],
+            previous_total=summary["previous_total"],
+        ),
+    )
 
 
 @pipeline_router.post("/demo/seed", response_model=PipelineDemoSeedResponse)

@@ -5,15 +5,15 @@ import { ref } from 'vue'
  * 模块级单例：不引入新的路由或全局状态管理框架，仅在两个组件间同步当前选中的异动。
  */
 
-export type AlertTypeKey = 'price' | 'volatility'
+export type AlertTypeKey = 'price' | 'volatility' | 'drawdown' | 'state'
 
 /** 异动来源内部风险等级（仅使用系统已有的真实等级，不新增、不虚构）。 */
 export type AlertLevel = 'watch' | 'elevated' | 'high' | 'warning'
 
-/** 统一异动记录：聚合 WebSocket 价格异动与滚动波动率异常。 */
+/** 统一异动记录：聚合落库预警、WebSocket 价格异动与滚动波动率异常。 */
 export interface MarketAlertRecord {
   id: string
-  source: 'socket' | 'risk'
+  source: 'socket' | 'risk' | 'backend'
   assetName: string
   windCode: string | null
   category: string | null
@@ -32,6 +32,8 @@ export interface MarketAlertRecord {
   startDate?: string
   endDate?: string
   days?: number
+  /** 市场级事件（scope=MARKET）没有对应资产，不能定位到行情图。 */
+  isMarket?: boolean
 }
 
 /** 走势图联动所需的最小字段集，从 MarketAlertRecord 派生。 */

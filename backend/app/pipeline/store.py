@@ -11,7 +11,7 @@ import json
 import logging
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, TypeVar
 
@@ -69,7 +69,16 @@ CREATE TABLE IF NOT EXISTS alert_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_alert_events_date ON alert_events(trade_date DESC, id DESC);
+-- 预警工作区常用过滤：按资产/级别 + 日期区间，日期列在后便于范围扫描后回表。
+CREATE INDEX IF NOT EXISTS idx_alert_events_scope_date ON alert_events(scope, trade_date DESC);
+CREATE INDEX IF NOT EXISTS idx_alert_events_level_date ON alert_events(level, trade_date DESC);
 """
+
+# 少见但必须一致的排序：risk = 风险级别优先（high 在前），其次日期倒序、id 倒序。
+ALERT_ORDERS = {
+    "date": "trade_date DESC, id DESC",
+    "risk": "CASE level WHEN 'high' THEN 0 ELSE 1 END, trade_date DESC, id DESC",
+}
 
 
 def utc_now() -> str:
@@ -453,32 +462,260 @@ class PipelineStore:
 
         return self._retry(_run)
 
-    def list_alerts(
-        self,
-        limit: int = 50,
+    @staticmethod
+    def _alert_where(
         *,
         trade_date: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
         level: str | None = None,
-    ) -> list[dict[str, Any]]:
+        asset: str | None = None,
+        rule: str | None = None,
+    ) -> tuple[str, list[Any]]:
         clauses: list[str] = []
         values: list[Any] = []
         if trade_date:
             clauses.append("trade_date = ?")
             values.append(trade_date)
+        if start_date:
+            clauses.append("trade_date >= ?")
+            values.append(start_date)
+        if end_date:
+            clauses.append("trade_date <= ?")
+            values.append(end_date)
         if level:
             clauses.append("level = ?")
             values.append(level)
+        if asset:
+            clauses.append("scope = ?")
+            values.append(asset)
+        if rule:
+            clauses.append("rule = ?")
+            values.append(rule)
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        sql = f"SELECT * FROM alert_events {where} ORDER BY trade_date DESC, id DESC LIMIT ?"
-        values.append(max(1, limit))
+        return where, values
+
+    def list_alerts(
+        self,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        trade_date: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        level: str | None = None,
+        asset: str | None = None,
+        rule: str | None = None,
+        order: str = "date",
+    ) -> list[dict[str, Any]]:
+        """按日期区间/级别/资产/规则过滤，支持分页与两种稳定排序。"""
+        where, values = self._alert_where(
+            trade_date=trade_date,
+            start_date=start_date,
+            end_date=end_date,
+            level=level,
+            asset=asset,
+            rule=rule,
+        )
+        order_sql = ALERT_ORDERS.get(order, ALERT_ORDERS["date"])
+        sql = f"SELECT * FROM alert_events {where} ORDER BY {order_sql} LIMIT ? OFFSET ?"
+        values.extend([max(1, limit), max(0, offset)])
         with self._connect() as connection:
             rows = connection.execute(sql, values).fetchall()
         return [dict(row) for row in rows]
 
-    def count_alerts(self) -> int:
+    def count_alerts(
+        self,
+        *,
+        trade_date: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        level: str | None = None,
+        asset: str | None = None,
+        rule: str | None = None,
+    ) -> int:
+        """按与 ``list_alerts`` 相同的条件计数；无参数时为全库总数。"""
+        where, values = self._alert_where(
+            trade_date=trade_date,
+            start_date=start_date,
+            end_date=end_date,
+            level=level,
+            asset=asset,
+            rule=rule,
+        )
         with self._connect() as connection:
-            row = connection.execute("SELECT COUNT(*) AS total FROM alert_events").fetchone()
+            row = connection.execute(
+                f"SELECT COUNT(*) AS total FROM alert_events {where}", values
+            ).fetchone()
         return int(row["total"]) if row else 0
+
+    def alert_bounds(self) -> dict[str, str | None]:
+        """库内最早/最晚有效日期（预警与状态两份落库表取并集）。"""
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT MIN(trade_date) AS min_date, MAX(trade_date) AS max_date
+                  FROM (
+                        SELECT trade_date FROM alert_events
+                        UNION ALL
+                        SELECT trade_date FROM market_states
+                  )
+                """
+            ).fetchone()
+        return {
+            "min_date": row["min_date"] if row else None,
+            "max_date": row["max_date"] if row else None,
+        }
+
+    def trading_dates(self, limit: int = 400) -> list[str]:
+        """有数据的交易日（优先市场状态表的评估日），用于前端快捷区间计数。"""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT trade_date FROM market_states ORDER BY trade_date DESC LIMIT ?",
+                (max(1, limit),),
+            ).fetchall()
+            if not rows:
+                rows = connection.execute(
+                    "SELECT DISTINCT trade_date FROM alert_events ORDER BY trade_date DESC LIMIT ?",
+                    (max(1, limit),),
+                ).fetchall()
+        return [str(row["trade_date"]) for row in rows]
+
+    def alert_summary(
+        self,
+        *,
+        trade_date: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        level: str | None = None,
+        asset: str | None = None,
+        rule: str | None = None,
+    ) -> dict[str, Any]:
+        """当前筛选条件的服务端聚合；资产选项忽略 asset 过滤，避免选项自我收缩。"""
+        where, values = self._alert_where(
+            trade_date=trade_date,
+            start_date=start_date,
+            end_date=end_date,
+            level=level,
+            asset=asset,
+            rule=rule,
+        )
+        base_where, base_values = self._alert_where(
+            trade_date=trade_date,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        with self._connect() as connection:
+            totals = connection.execute(
+                f"""
+                SELECT COUNT(*) AS total,
+                       COALESCE(SUM(CASE WHEN level = 'high' THEN 1 ELSE 0 END), 0) AS high,
+                       COUNT(DISTINCT CASE WHEN scope <> 'MARKET' THEN scope END) AS assets,
+                       COUNT(DISTINCT trade_date) AS days
+                  FROM alert_events {where}
+                """,
+                values,
+            ).fetchone()
+            rule_rows = connection.execute(
+                f"SELECT rule, COUNT(*) AS count FROM alert_events {where} GROUP BY rule",
+                values,
+            ).fetchall()
+            asset_rows = connection.execute(
+                f"""
+                SELECT scope AS asset,
+                       COUNT(*) AS count,
+                       COALESCE(SUM(CASE WHEN level = 'high' THEN 1 ELSE 0 END), 0) AS high,
+                       MAX(trade_date) AS latest_date
+                  FROM alert_events {where + ' AND ' if where else 'WHERE '}scope <> 'MARKET'
+                 GROUP BY scope
+                 ORDER BY count DESC, high DESC, scope ASC
+                """,
+                values,
+            ).fetchall()
+            option_where = (
+                f"{base_where} AND scope <> 'MARKET'"
+                if base_where
+                else "WHERE scope <> 'MARKET'"
+            )
+            option_rows = connection.execute(
+                f"SELECT DISTINCT scope FROM alert_events {option_where} ORDER BY scope",
+                base_values,
+            ).fetchall()
+            peak = connection.execute(
+                f"""
+                SELECT trade_date, COUNT(*) AS count
+                  FROM alert_events {where}
+                 GROUP BY trade_date
+                 ORDER BY count DESC, trade_date DESC
+                 LIMIT 1
+                """,
+                values,
+            ).fetchone()
+
+        total = int(totals["total"]) if totals else 0
+        high = int(totals["high"]) if totals else 0
+        return {
+            "total": total,
+            "high": high,
+            "warning": max(0, total - high),
+            "assets": int(totals["assets"]) if totals else 0,
+            "asset_names": [str(row["scope"]) for row in option_rows],
+            "days": int(totals["days"]) if totals else 0,
+            "by_rule": {str(row["rule"]): int(row["count"]) for row in rule_rows},
+            "top_assets": [
+                {
+                    "asset": str(row["asset"]),
+                    "count": int(row["count"]),
+                    "high": int(row["high"]),
+                    "latest_date": row["latest_date"],
+                }
+                for row in asset_rows[:5]
+            ],
+            "peak_date": peak["trade_date"] if peak else None,
+            "peak_count": int(peak["count"]) if peak else 0,
+            "previous_total": self._previous_total(
+                start_date=start_date,
+                end_date=end_date,
+                trade_date=trade_date,
+                level=level,
+                asset=asset,
+                rule=rule,
+            ),
+        }
+
+    def _previous_total(
+        self,
+        *,
+        start_date: str | None,
+        end_date: str | None,
+        trade_date: str | None,
+        level: str | None,
+        asset: str | None,
+        rule: str | None,
+    ) -> int | None:
+        """前一等长区间的事件数；基准区间超出库内最早日期时返回 None（不虚报基准）。"""
+        if trade_date:
+            start_date = end_date = trade_date
+            trade_date = None
+        if not start_date or not end_date:
+            return None
+        start = datetime.strptime(start_date, "%Y-%m-%d").date()
+        end = datetime.strptime(end_date, "%Y-%m-%d").date()
+        length = (end - start).days + 1
+        previous_end = start - timedelta(days=1)
+        previous_start = previous_end - timedelta(days=length - 1)
+        bounds = self.alert_bounds()
+        earliest = bounds.get("min_date")
+        if not earliest or previous_start.isoformat() < earliest:
+            return None
+        return self.count_alerts(
+            trade_date=trade_date,
+            start_date=previous_start.isoformat(),
+            end_date=previous_end.isoformat(),
+            level=level,
+            asset=asset,
+            rule=rule,
+        )
 
     def purge_tasks(self) -> None:
         """清空任务表（测试与演示清理用）。"""

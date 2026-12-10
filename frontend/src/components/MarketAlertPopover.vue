@@ -29,16 +29,24 @@ const emit = defineEmits<{
 
 const activeFilter = ref<'all' | AlertTypeKey>('all')
 
+const TYPE_TAB_LABELS: Record<AlertTypeKey, string> = {
+  price: '价格异动',
+  volatility: '波动率异常',
+  drawdown: '深度回撤',
+  state: '状态切换',
+}
+
+const TYPE_TAB_ORDER: AlertTypeKey[] = ['price', 'volatility', 'drawdown', 'state']
+
 const typeTabs = computed(() => {
   const present = new Set(props.records.map((record) => record.typeKey))
   const tabs: { key: 'all' | AlertTypeKey; label: string }[] = [
     { key: 'all', label: '全部异动' },
   ]
-  if (present.has('price')) {
-    tabs.push({ key: 'price', label: '价格异动' })
-  }
-  if (present.has('volatility')) {
-    tabs.push({ key: 'volatility', label: '波动率异常' })
+  for (const key of TYPE_TAB_ORDER) {
+    if (present.has(key)) {
+      tabs.push({ key, label: TYPE_TAB_LABELS[key] })
+    }
   }
   return tabs
 })
@@ -79,7 +87,17 @@ function valueTone(record: MarketAlertRecord): 'up' | 'down' | 'neutral' {
   if (record.typeKey === 'price') {
     return record.triggerValue >= 0 ? 'up' : 'down'
   }
+  if (record.typeKey === 'drawdown') {
+    return 'down'
+  }
   return 'neutral'
+}
+
+function handleSelect(record: MarketAlertRecord): void {
+  if (record.isMarket) {
+    return
+  }
+  emit('select', record)
 }
 
 function close(): void {
@@ -161,8 +179,16 @@ onBeforeUnmount(() => {
             v-for="record in filteredRecords"
             :key="record.id"
             class="ma-list__row"
-            :class="{ 'ma-list__row--active': record.id === selectedId }"
-            @click="emit('select', record)"
+            :class="{
+              'ma-list__row--active': record.id === selectedId,
+              'ma-list__row--static': record.isMarket,
+            }"
+            role="button"
+            :tabindex="record.isMarket ? -1 : 0"
+            :aria-disabled="record.isMarket ? 'true' : undefined"
+            :title="record.isMarket ? '市场级事件没有对应资产，无法定位到行情图' : '点击定位到该资产的行情走势'"
+            @click="handleSelect(record)"
+            @keydown.enter="handleSelect(record)"
           >
             <span v-if="record.id === selectedId" class="ma-list__marker" aria-hidden="true"></span>
             <div class="ma-list__main">
@@ -409,6 +435,10 @@ onBeforeUnmount(() => {
 
 .ma-list__row--active {
   background: var(--ma-active-bg);
+}
+
+.ma-list__row--static {
+  cursor: default;
 }
 
 .ma-list__marker {

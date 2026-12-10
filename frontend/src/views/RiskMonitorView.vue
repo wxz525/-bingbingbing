@@ -2,20 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 
 import {
-  LEVEL_LABEL,
   assets,
   errorMessage,
-  events,
   loadAll,
   loading,
-  type RiskEvent,
 } from '@/composables/useMarketRiskEvents'
 import { volatilityLevel } from '@/utils/marketOverview'
 
 const selectedName = ref('沪深300')
-const focusDate = ref('')
-const expandedIds = ref<string[]>([])
-const showAll = ref(false)
 
 onMounted(async () => {
   await loadAll()
@@ -28,37 +22,8 @@ const selected = computed(
   () => assets.value.find((item) => item.name === selectedName.value) ?? null,
 )
 
-function onAssetChange(): void {
-  focusDate.value = ''
-}
-
 function selectAsset(name: string): void {
   selectedName.value = name
-  focusDate.value = ''
-}
-
-function isExpanded(id: string): boolean {
-  return expandedIds.value.includes(id)
-}
-
-function toggleEvent(id: string): void {
-  expandedIds.value = isExpanded(id)
-    ? expandedIds.value.filter((item) => item !== id)
-    : [...expandedIds.value, id]
-}
-
-function focusEvent(event: RiskEvent): void {
-  selectedName.value = event.asset
-  focusDate.value = event.peakDate
-}
-
-function isFocused(event: RiskEvent): boolean {
-  return selectedName.value === event.asset && focusDate.value === event.peakDate
-}
-
-function focusFromDialog(event: RiskEvent): void {
-  focusEvent(event)
-  showAll.value = false
 }
 
 const selectedLevel = computed(() => volatilityLevel(selected.value?.percentile ?? null))
@@ -135,14 +100,6 @@ const anomalyDots = computed(() =>
       y: yFor(point[1]),
     })),
 )
-
-const focusX = computed(() => {
-  if (!focusDate.value) {
-    return null
-  }
-  const index = chartPoints.value.findIndex((point) => point[0] === focusDate.value)
-  return index < 0 ? null : xFor(index)
-})
 
 const yTicks = computed(() => {
   const { min, max } = chartDomain.value
@@ -238,7 +195,6 @@ const drawdownText = computed(() => {
               size="large"
               class="vol-panel__select"
               placeholder="选择资产"
-              @change="onAssetChange"
             >
               <el-option v-for="item in assets" :key="item.name" :label="item.name" :value="item.name" />
             </el-select>
@@ -352,15 +308,6 @@ const drawdownText = computed(() => {
               class="vol-chart__dot"
             />
 
-            <line
-              v-if="focusX !== null"
-              :x1="focusX"
-              :x2="focusX"
-              :y1="PAD.top"
-              :y2="CHART_H - PAD.bottom"
-              class="vol-chart__focus"
-            />
-
             <g v-if="hoverPoint">
               <line
                 :x1="hoverPoint.x"
@@ -395,73 +342,7 @@ const drawdownText = computed(() => {
         </details>
       </section>
 
-      <aside class="alert-panel">
-        <div class="alert-panel__head">
-          <div>
-            <h3 class="alert-panel__title">风险预警</h3>
-            <p class="alert-panel__subtitle">连续交易日异常已合并为持续事件</p>
-          </div>
-          <span class="alert-panel__count">{{ events.length }} 个事件</span>
-        </div>
-
-        <div v-if="loading" class="alert-panel__empty">计算中</div>
-        <div v-else class="alert-panel__scroll">
-          <ul v-if="events.length" class="alert-list">
-            <li v-for="event in events" :key="event.id" class="alert-list__item">
-              <div
-                class="alert-item"
-                :class="{ 'alert-item--active': isFocused(event) }"
-                role="button"
-                tabindex="0"
-                @click="focusEvent(event)"
-                @keydown.enter="focusEvent(event)"
-              >
-                <span class="alert-item__top">
-                  <span class="alert-item__asset">{{ event.asset }}</span>
-                  <span class="alert-chip" :class="`alert-chip--${event.level}`">
-                    {{ LEVEL_LABEL[event.level] }}
-                  </span>
-                </span>
-                <span class="alert-item__type">
-                  滚动波动率
-                  <template v-if="event.days > 1">连续 {{ event.days }} 个交易日</template>
-                  高于历史 90% 分位
-                </span>
-                <span class="alert-item__meta">
-                  {{ event.startDate }}<template v-if="event.days > 1"> ~ {{ event.endDate }}</template>
-                  · 峰值 {{ (event.peakValue * 100).toFixed(1) }}%（阈值 {{ (event.threshold * 100).toFixed(1) }}%）
-                </span>
-                <button
-                  type="button"
-                  class="alert-item__toggle"
-                  @click.stop="toggleEvent(event.id)"
-                >
-                  {{ isExpanded(event.id) ? '收起明细' : '展开明细' }}
-                </button>
-              </div>
-              <ul v-if="isExpanded(event.id)" class="alert-detail">
-                <li v-for="point in event.points" :key="point.date" class="alert-detail__row">
-                  <span>{{ point.date }}</span>
-                  <span>{{ (point.value * 100).toFixed(1) }}%</span>
-                  <span class="alert-detail__ratio">×{{ point.ratio.toFixed(2) }}</span>
-                </li>
-              </ul>
-            </li>
-          </ul>
-          <p v-else class="alert-panel__empty">
-            近期没有资产突破历史波动率阈值，暂无异常。
-          </p>
-        </div>
-
-        <div class="alert-panel__foot">
-          <button type="button" class="link-button" :disabled="!events.length" @click="showAll = true">
-            查看全部预警（{{ events.length }} 个持续事件）
-          </button>
-        </div>
-      </aside>
-    </div>
-
-    <section class="compare">
+      <section class="compare">
       <div class="compare__head">
         <h3 class="section-title">核心资产风险对比</h3>
         <span class="data-hint">历史分位 · 点击切换</span>
@@ -491,30 +372,8 @@ const drawdownText = computed(() => {
         </li>
         <li v-if="!riskRanking.length" class="risk-bars__empty">暂无可用数据</li>
       </ul>
-    </section>
-
-    <el-dialog v-model="showAll" title="全部风险预警" width="760px" append-to-body>
-      <p class="dialog-hint">
-        同一资产连续交易日突破同一阈值已合并为持续事件；点击任一事件可定位左侧图表。
-      </p>
-      <ul class="dialog-list">
-        <li v-for="event in events" :key="`dlg-${event.id}`">
-          <button type="button" class="dialog-item" @click="focusFromDialog(event)">
-            <span class="dialog-item__main">
-              <span class="dialog-item__asset">{{ event.asset }}</span>
-              <span class="dialog-item__meta">
-                {{ event.startDate }}<template v-if="event.days > 1"> ~ {{ event.endDate }}</template>
-                · 连续 {{ event.days }} 个交易日 · 峰值 {{ (event.peakValue * 100).toFixed(1) }}%
-              </span>
-            </span>
-            <span class="alert-chip" :class="`alert-chip--${event.level}`">
-              {{ LEVEL_LABEL[event.level] }}
-            </span>
-          </button>
-        </li>
-        <li v-if="!events.length" class="dialog-empty">暂无预警事件</li>
-      </ul>
-    </el-dialog>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -598,10 +457,10 @@ const drawdownText = computed(() => {
 
 .risk__body {
   display: grid;
-  grid-template-columns: minmax(0, 13fr) minmax(300px, 7fr);
-  gap: 22px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  gap: 18px;
   align-items: stretch;
-  height: clamp(600px, calc(100vh - 220px), 820px);
+  height: clamp(540px, calc(100vh - 320px), 720px);
 }
 
 .vol-panel {
@@ -820,207 +679,13 @@ const drawdownText = computed(() => {
   font-weight: 600;
 }
 
-.alert-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
-  padding: 20px 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--bg-panel);
-}
-
-.alert-panel__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.alert-panel__title {
-  margin: 0;
-  font-size: var(--fs-h2);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.alert-panel__subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.alert-panel__count {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--select-bg);
-  color: var(--select-text);
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.alert-panel__scroll {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-  margin-top: 12px;
-  padding-right: 4px;
-  overflow-y: auto;
-}
-
-.alert-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.alert-list__item {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.alert-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg-panel-2);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.alert-item:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-hover);
-}
-
-.alert-item--active {
-  border-color: var(--select-border);
-  background: var(--select-bg);
-}
-
-.alert-item__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.alert-item__asset {
-  font-size: var(--fs-body);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.alert-item--active .alert-item__asset {
-  color: var(--select-text);
-}
-
-.alert-chip {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.alert-chip--watch {
-  background: var(--gold-soft);
-  color: var(--gold);
-}
-
-.alert-chip--elevated {
-  background: var(--orange-soft);
-  color: var(--orange);
-}
-
-.alert-chip--high {
-  background: var(--up-soft);
-  color: var(--up);
-}
-
-.alert-item__type {
-  font-size: var(--fs-small);
-  color: var(--text-secondary);
-}
-
-.alert-item__meta {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.alert-item__toggle {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--select-text);
-  font-family: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.alert-item__toggle:hover {
-  text-decoration: underline;
-}
-
-.alert-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: -2px 0 2px;
-  padding: 8px 14px;
-  border-left: 2px solid var(--select-border);
-  background: var(--bg-panel-2);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  list-style: none;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.alert-detail__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 12px;
-  padding: 2px 0;
-}
-
-.alert-detail__ratio {
-  color: var(--text-muted);
-}
-
-.alert-panel__empty {
-  margin: 0;
-  padding: 20px 0;
-  font-size: var(--fs-small);
-  line-height: 1.6;
-  color: var(--text-muted);
-}
-
-.alert-panel__foot {
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
 .compare {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
   padding: 22px 24px;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
@@ -1037,18 +702,21 @@ const drawdownText = computed(() => {
 
 .risk-bars {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
+  min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 4px 0 0;
+  overflow-y: auto;
   list-style: none;
 }
 
 .risk-bar {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr) 56px 64px;
+  grid-template-columns: 110px minmax(0, 1fr) 46px 58px;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   width: 100%;
   padding: 9px 10px;
   border: 1px solid transparent;
@@ -1127,67 +795,8 @@ const drawdownText = computed(() => {
   color: var(--text-muted);
 }
 
-.dialog-hint {
-  margin: 0 0 12px;
-  font-size: var(--fs-aux);
-  color: var(--text-muted);
-}
-
-.dialog-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 480px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.dialog-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg-panel-2);
-  text-align: left;
-  cursor: pointer;
-}
-
-.dialog-item:hover {
-  border-color: var(--select-border);
-  background: var(--bg-hover);
-}
-
-.dialog-item__main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.dialog-item__asset {
-  font-size: var(--fs-small);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.dialog-item__meta {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.dialog-empty {
-  padding: 18px 0;
-  font-size: var(--fs-small);
-  color: var(--text-muted);
-}
-
-@media (max-width: 1180px) {
+@media (max-width: 760px) {
+  /* 窄屏才退回单列，桌面保持「左图右对比」同一行 */
   .risk__body {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
@@ -1197,13 +806,11 @@ const drawdownText = computed(() => {
     height: auto;
   }
 
-  .alert-panel {
+  .compare {
     height: auto;
-    max-height: 640px;
+    max-height: 560px;
   }
-}
 
-@media (max-width: 760px) {
   .risk-bar {
     grid-template-columns: 110px minmax(0, 1fr) 48px;
   }

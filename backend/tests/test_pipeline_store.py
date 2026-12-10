@@ -196,6 +196,78 @@ def test_save_bar_writes_state_and_alerts_in_one_transaction(tmp_path):
     assert store.latest_state()["task_id"] == 8
 
 
+def test_alert_filters_bounds_and_summary(tmp_path):
+    store = _store(tmp_path)
+    store.save_alerts(
+        [
+            {
+                "trade_date": "2026-04-20",
+                "rule": "PRICE_MOVE",
+                "level": "warning",
+                "scope": "沪深300",
+                "value": 0.031,
+                "threshold": 0.03,
+                "message": "a",
+            },
+            {
+                "trade_date": "2026-04-20",
+                "rule": "VOL_SPIKE",
+                "level": "high",
+                "scope": "沪深300",
+                "value": 95.0,
+                "threshold": 90.0,
+                "message": "b",
+            },
+            {
+                "trade_date": "2026-04-21",
+                "rule": "PRICE_MOVE",
+                "level": "high",
+                "scope": "中证500",
+                "value": -0.052,
+                "threshold": 0.05,
+                "message": "c",
+            },
+        ]
+    )
+    store.save_state(
+        {
+            "trade_date": "2026-04-22",
+            "label": "bull_mid_vol",
+            "trend": "bull",
+            "vol_bucket": "mid",
+            "confidence": 0.8,
+            "breadth_20": 0.8,
+            "details": {},
+        }
+    )
+
+    assert store.count_alerts() == 3
+    assert store.count_alerts(level="high") == 2
+    assert store.count_alerts(asset="沪深300") == 2
+    assert store.count_alerts(start_date="2026-04-21") == 1
+    assert [item["scope"] for item in store.list_alerts(limit=10, asset="沪深300")] == [
+        "沪深300",
+        "沪深300",
+    ]
+    assert store.list_alerts(limit=10, order="risk")[0]["level"] == "high"
+    assert len(store.list_alerts(limit=1, offset=2)) == 1
+
+    assert store.alert_bounds() == {"min_date": "2026-04-20", "max_date": "2026-04-22"}
+    assert store.trading_dates() == ["2026-04-22"]
+
+    summary = store.alert_summary(start_date="2026-04-20", end_date="2026-04-21")
+    assert summary["total"] == 3
+    assert summary["high"] == 2
+    assert summary["warning"] == 1
+    assert summary["assets"] == 2
+    assert summary["days"] == 2
+    assert summary["by_rule"] == {"PRICE_MOVE": 2, "VOL_SPIKE": 1}
+    assert summary["peak_count"] == 2
+    assert summary["asset_names"] == ["中证500", "沪深300"]
+    # 04-20 之前没有数据，前区间不可作为可靠基准
+    assert summary["previous_total"] is None
+
+
 def test_task_list_ordering(tmp_path):
     store = _store(tmp_path)
     first = store.enqueue_task("replay")

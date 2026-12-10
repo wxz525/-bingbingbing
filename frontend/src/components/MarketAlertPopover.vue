@@ -211,8 +211,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   width: 100%;
   max-height: 480px;
-  color: #f1f1f1;
-  background: #26282b;
+  color: var(--ma-text);
+  background: var(--ma-bg);
   font-size: 13px;
 }
 
@@ -222,8 +222,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   padding: 10px 12px 10px 16px;
-  background: #303236;
-  border-bottom: 1px solid #434549;
+  background: var(--ma-head-bg);
+  border-bottom: 1px solid var(--ma-divider);
 }
 
 .ma-popover__bar {
@@ -232,20 +232,20 @@ onBeforeUnmount(() => {
   top: 0;
   bottom: 0;
   width: 3px;
-  background: #d9b66b;
+  background: var(--ma-gold);
 }
 
 .ma-popover__title {
   font-size: 14px;
   font-weight: 600;
-  color: #f1f1f1;
+  color: var(--ma-text);
   letter-spacing: 0.02em;
 }
 
 .ma-popover__count {
   padding: 1px 8px;
-  background: rgba(217, 182, 107, 0.16);
-  color: #d9b66b;
+  background: var(--ma-gold-soft);
+  color: var(--ma-gold);
   font-size: 12px;
   font-weight: 600;
   border-radius: 2px;
@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
 .ma-popover__date {
   margin-left: auto;
   font-size: 12px;
-  color: #aaaaaa;
+  color: var(--ma-muted);
 }
 
 .ma-popover__close {
@@ -263,7 +263,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: none;
   background: transparent;
-  color: #aaaaaa;
+  color: var(--ma-muted);
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
@@ -271,15 +271,15 @@ onBeforeUnmount(() => {
 }
 
 .ma-popover__close:hover {
-  color: #f1f1f1;
-  background: #3a3c40;
+  color: var(--ma-text);
+  background: var(--ma-close-hover-bg);
 }
 
 .ma-popover__banner {
   padding: 7px 12px;
-  background: #3a2a2a;
-  border-bottom: 1px solid #434549;
-  color: #ffb3b3;
+  background: var(--ma-banner-bg);
+  border-bottom: 1px solid var(--ma-divider);
+  color: var(--ma-error);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -288,8 +288,8 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 4px;
   padding: 0 12px;
-  background: #202225;
-  border-bottom: 1px solid #434549;
+  background: var(--ma-tabs-bg);
+  border-bottom: 1px solid var(--ma-divider);
 }
 
 .ma-tab {
@@ -297,17 +297,17 @@ onBeforeUnmount(() => {
   padding: 9px 12px 8px;
   border: none;
   background: transparent;
-  color: #aaaaaa;
+  color: var(--ma-muted);
   font-size: 13px;
   cursor: pointer;
 }
 
 .ma-tab:hover {
-  color: #f1f1f1;
+  color: var(--ma-text);
 }
 
 .ma-tab--active {
-  color: #d9b66b;
+  color: var(--ma-gold);
   font-weight: 600;
 }
 
@@ -318,14 +318,14 @@ onBeforeUnmount(() => {
   right: 10px;
   bottom: 0;
   height: 2px;
-  background: #d9b66b;
+  background: var(--ma-gold);
 }
 
 .ma-popover__body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background: #26282b;
+  background: var(--ma-bg);
 }
 
 .ma-popover__body::-webkit-scrollbar {
@@ -333,7 +333,7 @@ onBeforeUnmount(() => {
 }
 
 .ma-popover__body::-webkit-scrollbar-thumb {
-  background: #484a4d;
+  background: var(--ma-border);
   border-radius: 3px;
 }
 
@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 8px;
   padding: 32px 16px;
-  color: #aaaaaa;
+  color: var(--ma-muted);
   font-size: 13px;
 }
 
@@ -355,8 +355,8 @@ onBeforeUnmount(() => {
 .ma-spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid #484a4d;
-  border-top-color: #d9b66b;
+  border: 2px solid var(--ma-border);
+  border-top-color: var(--ma-gold);
   border-radius: 50%;
   animation: ma-spin 0.8s linear infinite;
 }
@@ -368,22 +368,22 @@ onBeforeUnmount(() => {
 }
 
 .ma-popover__error-text {
-  color: #ffb3b3;
+  color: var(--ma-error);
 }
 
 .ma-popover__retry {
   padding: 4px 14px;
-  border: 1px solid #484a4d;
-  background: #303236;
-  color: #f1f1f1;
+  border: 1px solid var(--ma-border);
+  background: var(--ma-head-bg);
+  color: var(--ma-text);
   font-size: 12px;
   cursor: pointer;
   border-radius: 2px;
 }
 
 .ma-popover__retry:hover {
-  border-color: #d9b66b;
-  color: #d9b66b;
+  border-color: var(--ma-gold);
+  color: var(--ma-gold);
 }
 
 .ma-list {
@@ -398,17 +398,17 @@ onBeforeUnmount(() => {
   align-items: stretch;
   gap: 10px;
   padding: 10px 12px 10px 12px;
-  border-bottom: 1px solid #434549;
+  border-bottom: 1px solid var(--ma-divider);
   cursor: pointer;
   transition: background-color 0.12s ease;
 }
 
 .ma-list__row:hover {
-  background: #34363a;
+  background: var(--ma-hover-bg);
 }
 
 .ma-list__row--active {
-  background: #373329;
+  background: var(--ma-active-bg);
 }
 
 .ma-list__marker {
@@ -417,7 +417,7 @@ onBeforeUnmount(() => {
   top: 0;
   bottom: 0;
   width: 3px;
-  background: #d9b66b;
+  background: var(--ma-gold);
 }
 
 .ma-list__main {
@@ -436,12 +436,12 @@ onBeforeUnmount(() => {
 }
 
 .ma-list__line--muted {
-  color: #aaaaaa;
+  color: var(--ma-muted);
   font-size: 12px;
 }
 
 .ma-list__line--reason {
-  color: #8c8c8c;
+  color: var(--ma-muted-2);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -450,17 +450,17 @@ onBeforeUnmount(() => {
 
 .ma-list__asset {
   font-weight: 600;
-  color: #f1f1f1;
+  color: var(--ma-text);
   font-size: 13px;
 }
 
 .ma-list__level {
   font-size: 11px;
-  color: #d9b66b;
+  color: var(--ma-gold);
 }
 
 .ma-list__dot {
-  color: #5a5c60;
+  color: var(--ma-faint);
 }
 
 .ma-list__side {
@@ -479,40 +479,83 @@ onBeforeUnmount(() => {
 }
 
 .ma-list__value--up {
-  color: #ff5b5b;
+  color: var(--ma-up);
 }
 
 .ma-list__value--down {
-  color: #2ea043;
+  color: var(--ma-down);
 }
 
 .ma-list__value--neutral {
-  color: #d9b66b;
+  color: var(--ma-gold);
 }
 
 .ma-list__date {
   font-size: 11px;
-  color: #8c8c8c;
+  color: var(--ma-muted-2);
 }
 
 .ma-popover__foot {
   padding: 7px 12px;
-  background: #202225;
-  border-top: 1px solid #434549;
-  color: #aaaaaa;
+  background: var(--ma-tabs-bg);
+  border-top: 1px solid var(--ma-divider);
+  color: var(--ma-muted);
   font-size: 12px;
   text-align: right;
 }
 </style>
 
-<!-- el-popover 被 teleport 到 body，scoped 样式无法命中，使用非 scoped 块并以前缀类名限定作用域 -->
+<!-- el-popover 被 teleport 到 body，scoped 样式无法命中，使用非 scoped 块并以前缀类名限定作用域。
+     主题变量挂在 popper 容器上，供 scoped 块内 var(--ma-*) 继承使用；深色为默认值，明亮模式在下方覆盖。 -->
 <style>
 .market-alert-popper.el-popper {
-  background: #26282b !important;
-  border: 1px solid #484a4d !important;
+  --ma-bg: #26282b;
+  --ma-head-bg: #303236;
+  --ma-tabs-bg: #202225;
+  --ma-border: #484a4d;
+  --ma-divider: #434549;
+  --ma-text: #f1f1f1;
+  --ma-muted: #aaaaaa;
+  --ma-muted-2: #8c8c8c;
+  --ma-faint: #5a5c60;
+  --ma-gold: #d9b66b;
+  --ma-gold-soft: rgba(217, 182, 107, 0.16);
+  --ma-hover-bg: #34363a;
+  --ma-active-bg: #373329;
+  --ma-close-hover-bg: #3a3c40;
+  --ma-banner-bg: #3a2a2a;
+  --ma-error: #ffb3b3;
+  --ma-up: #ff5b5b;
+  --ma-down: #2ea043;
+  --ma-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+
+  background: var(--ma-bg) !important;
+  border: 1px solid var(--ma-border) !important;
   border-radius: 0 !important;
   padding: 0 !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+  box-shadow: var(--ma-shadow) !important;
+}
+
+:root[data-theme='white'] .market-alert-popper.el-popper {
+  --ma-bg: #f4f5f7;
+  --ma-head-bg: #e8eaed;
+  --ma-tabs-bg: #f4f5f7;
+  --ma-border: #d5d8dd;
+  --ma-divider: #dcdde1;
+  --ma-text: #24272c;
+  --ma-muted: #666a73;
+  --ma-muted-2: #8a8e96;
+  --ma-faint: #b4b8bf;
+  --ma-gold: #96701e;
+  --ma-gold-soft: rgba(150, 112, 30, 0.14);
+  --ma-hover-bg: #ebedf0;
+  --ma-active-bg: #f5ecd6;
+  --ma-close-hover-bg: #dcdfe3;
+  --ma-banner-bg: #fbe9e9;
+  --ma-error: #b02a37;
+  --ma-up: #d92f4b;
+  --ma-down: #1a7f3a;
+  --ma-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
 }
 
 .market-alert-popper .el-popper__arrow {

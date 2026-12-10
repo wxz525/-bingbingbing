@@ -31,10 +31,10 @@ const CATEGORY_ORDER = ['中国权益', '全球权益', '大宗商品', '外汇'
 
 // GLOBAL MARKETS 表格的四个切换标签 → 对应分类集合
 const TABLE_TABS: { key: 'equity' | 'commodities' | 'fx' | 'rates'; label: string; categories: string[] }[] = [
-  { key: 'equity', label: 'Equity', categories: ['中国权益', '全球权益'] },
-  { key: 'commodities', label: 'Commodities', categories: ['大宗商品'] },
-  { key: 'fx', label: 'FX', categories: ['外汇'] },
-  { key: 'rates', label: 'Rates', categories: ['全球债券'] },
+  { key: 'equity', label: '权益', categories: ['中国权益', '全球权益'] },
+  { key: 'commodities', label: '大宗商品', categories: ['大宗商品'] },
+  { key: 'fx', label: '外汇', categories: ['外汇'] },
+  { key: 'rates', label: '债券收益率', categories: ['全球债券'] },
 ]
 
 // 市场状态核心图表的研究资产（有充分历史序列）
@@ -708,7 +708,7 @@ function macroFactText(event: CalendarEvent): string {
             </li>
           </ul>
           <p v-else class="watch-module__empty">暂无宏观事件数据。</p>
-          <button type="button" class="ghost-link" @click="emit('open-section', 'macro')">进入宏观与事件 →</button>
+          <button type="button" class="ghost-link ghost-link--center" @click="emit('open-section', 'macro')">进入宏观与事件 →</button>
         </section>
       </aside>
     </div>
@@ -1251,6 +1251,12 @@ function macroFactText(event: CalendarEvent): string {
 
 .watch-module .ghost-link {
   margin-top: 10px;
+}
+
+.watch-module .ghost-link--center {
+  display: block;
+  width: 100%;
+  text-align: center;
 }
 
 /* ---------- 响应式 ---------- */

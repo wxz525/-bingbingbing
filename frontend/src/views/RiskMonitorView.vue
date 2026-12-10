@@ -216,7 +216,6 @@ const drawdownText = computed(() => {
     <header class="risk__head">
       <div>
         <h2 class="section-title">风险监测</h2>
-        <p class="section-subtitle">滚动波动率与回撤分析，非实时预警。</p>
       </div>
       <div class="risk__legend">
         <span class="risk-chip risk-chip--watch">值得关注</span>

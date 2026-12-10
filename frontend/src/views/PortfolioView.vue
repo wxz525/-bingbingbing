@@ -877,6 +877,50 @@ function corrText(value: number): string {
   return Number.isFinite(value) ? value.toFixed(2) : '--'
 }
 
+type ScatterPoint = {
+  name: string
+  x: number
+  y: number
+  color: string
+  kind: 'asset' | 'benchmark' | 'portfolio'
+}
+
+type ScatterPlacedPoint = ScatterPoint & { cx: number; cy: number }
+
+interface ScatterHoverItem {
+  name: string
+  x: number
+  y: number
+  color: string
+}
+
+const scatterHover = ref<{ items: ScatterHoverItem[]; left: number; top: number } | null>(null)
+
+function onScatterEnter(point: ScatterPlacedPoint): void {
+  const current = scatter.value
+  if (!current) {
+    return
+  }
+  const overlap = current.points.filter(
+    (item) => Math.abs(item.cx - point.cx) < 0.5 && Math.abs(item.cy - point.cy) < 0.5,
+  )
+  scatterHover.value = {
+    items: overlap.map((item) => ({ name: item.name, x: item.x, y: item.y, color: item.color })),
+    left: (point.cx / current.W) * 100,
+    top: (point.cy / current.H) * 100,
+  }
+}
+
+function onScatterLeave(): void {
+  scatterHover.value = null
+}
+
+const scatterLegend = computed(() => {
+  const points = scatter.value?.points ?? []
+  const order: Record<ScatterPoint['kind'], number> = { portfolio: 0, benchmark: 1, asset: 2 }
+  return [...points].sort((a, b) => order[a.kind] - order[b.kind])
+})
+
 const scatter = computed(() => {
   const aligned = windowedAligned.value
   const data = result.value
@@ -884,13 +928,6 @@ const scatter = computed(() => {
     return null
   }
   const stats = assetStats.value
-  type ScatterPoint = {
-    name: string
-    x: number
-    y: number
-    color: string
-    kind: 'asset' | 'benchmark' | 'portfolio'
-  }
   const points: ScatterPoint[] = stats
     .filter((item) => item.annualizedVolatility !== null)
     .map((item, index) => ({
@@ -947,27 +984,19 @@ const scatter = computed(() => {
   const xSpan = xMax - xMin || 0.01
   const ySpan = yMax - yMin || 0.01
 
-  const W = 420
-  const H = 260
-  const pad = { left: 48, right: 18, top: 18, bottom: 34 }
+  const W = 640
+  const H = 300
+  const pad = { left: 56, right: 28, top: 28, bottom: 56 }
   const pw = W - pad.left - pad.right
   const ph = H - pad.top - pad.bottom
-  const xFor = (value: number) => pad.left + ((value - xMin + xSpan * 0.06) / (xSpan * 1.12)) * pw
-  const yFor = (value: number) => pad.top + (1 - (value - yMin + ySpan * 0.08) / (ySpan * 1.16)) * ph
+  const xFor = (value: number) => pad.left + ((value - xMin + xSpan * 0.08) / (xSpan * 1.16)) * pw
+  const yFor = (value: number) => pad.top + (1 - (value - yMin + ySpan * 0.1) / (ySpan * 1.2)) * ph
 
   return {
     points: points.map((point) => {
       const cx = xFor(point.x)
       const cy = yFor(point.y)
-      // 靠右边缘的标签改为向左对齐，避免文字被图表裁切
-      const alignEnd = cx + 8 + 56 > W
-      return {
-        ...point,
-        cx,
-        cy,
-        labelX: alignEnd ? cx - 8 : cx + 8,
-        labelAnchor: alignEnd ? 'end' : 'start',
-      }
+      return { ...point, cx, cy }
     }),
     zeroY: yFor(0),
     pad,
@@ -1602,7 +1631,16 @@ const groups = computed(() => {
           <section class="scatter-panel">
             <div class="scatter-panel__head">
               <h3 class="aux-panel__title">风险收益比较</h3>
-              <span class="data-hint">横轴：年化波动率 · 纵轴：区间累计收益</span>
+            </div>
+            <div v-if="scatter" class="scatter-legend">
+              <span
+                v-for="item in scatterLegend"
+                :key="`lg-${item.name}`"
+                class="scatter-legend__item"
+              >
+                <i class="scatter-legend__dot" :style="{ background: item.color }"></i>
+                <span class="scatter-legend__name">{{ item.name }}</span>
+              </span>
             </div>
             <div v-if="scatter" class="scatter">
               <svg
@@ -1634,11 +1672,28 @@ const groups = computed(() => {
                   v-for="(tick, index) in scatter.xTicks"
                   :key="`sxt-${index}`"
                   :x="tick.x"
-                  :y="scatter.H - 12"
+                  :y="scatter.H - 36"
                   class="scatter__tick"
                   text-anchor="middle"
                 >
                   {{ tick.text }}
+                </text>
+                <text
+                  :x="(scatter.pad.left + scatter.W - scatter.pad.right) / 2"
+                  :y="scatter.H - 8"
+                  class="scatter__axis-label"
+                  text-anchor="middle"
+                >
+                  年化波动率
+                </text>
+                <text
+                  :x="14"
+                  :y="scatter.H / 2"
+                  class="scatter__axis-label"
+                  text-anchor="middle"
+                  :transform="`rotate(-90 14 ${scatter.H / 2})`"
+                >
+                  区间累计收益
                 </text>
                 <line
                   :x1="scatter.pad.left"
@@ -1647,32 +1702,40 @@ const groups = computed(() => {
                   :y2="scatter.zeroY"
                   class="scatter__zero"
                 />
-                <g v-for="point in scatter.points" :key="`sp-${point.name}`">
+                <g
+                  v-for="point in scatter.points"
+                  :key="`sp-${point.name}`"
+                  @mouseenter="onScatterEnter(point)"
+                  @mouseleave="onScatterLeave"
+                >
                   <circle
                     :cx="point.cx"
                     :cy="point.cy"
                     :r="point.kind === 'portfolio' ? 6.5 : 4.5"
                     :fill="point.color"
                     class="scatter__dot"
-                  >
-                    <title>
-                      {{ point.name }}：年化波动 {{ (point.x * 100).toFixed(1) }}%，累计收益
-                      {{ (point.y * 100).toFixed(1) }}%
-                    </title>
-                  </circle>
-                  <text
-                    :x="point.labelX"
-                    :y="point.cy - 6"
-                    :text-anchor="point.labelAnchor"
-                    class="scatter__label"
-                    :class="{ 'scatter__label--strong': point.kind !== 'asset' }"
-                  >
-                    {{ point.name }}
-                  </text>
+                  />
                 </g>
               </svg>
+
+              <div
+                v-if="scatterHover"
+                class="scatter__tooltip"
+                :style="{ left: `${scatterHover.left}%`, top: `${scatterHover.top}%` }"
+              >
+                <div
+                  v-for="item in scatterHover.items"
+                  :key="`tt-${item.name}`"
+                  class="scatter__tooltip-row"
+                >
+                  <i class="scatter__tooltip-dot" :style="{ background: item.color }"></i>
+                  <span class="scatter__tooltip-name">{{ item.name }}</span>
+                  <span class="scatter__tooltip-meta">
+                    波动 {{ (item.x * 100).toFixed(1) }}% · 收益 {{ (item.y * 100).toFixed(1) }}%
+                  </span>
+                </div>
+              </div>
             </div>
-            <p class="aux-panel__note">仅含真实资产与组合点，不含有效前沿。</p>
           </section>
         </section>
 
@@ -2856,7 +2919,34 @@ const groups = computed(() => {
 }
 
 .scatter {
-  max-width: 640px;
+  position: relative;
+}
+
+.scatter-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
+  margin: 0 0 14px;
+}
+
+.scatter-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.scatter-legend__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.scatter-legend__name {
+  white-space: nowrap;
 }
 
 .scatter__svg {
@@ -2886,14 +2976,49 @@ const groups = computed(() => {
   stroke-width: 1.5;
 }
 
-.scatter__label {
-  fill: var(--text-muted);
-  font-size: 12px;
+.scatter__axis-label {
+  fill: var(--chart-axis);
+  font-size: 13px;
 }
 
-.scatter__label--strong {
-  fill: var(--text-primary);
+.scatter__tooltip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 12px));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--chart-tooltip-bg);
+  color: var(--chart-tooltip-text);
+  font-size: var(--fs-aux);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-raised);
+  z-index: 2;
+}
+
+.scatter__tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scatter__tooltip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.scatter__tooltip-name {
   font-weight: 600;
+  color: var(--chart-tooltip-text);
+}
+
+.scatter__tooltip-meta {
+  color: var(--chart-tooltip-muted);
+  font-size: 12px;
 }
 
 .placeholder {

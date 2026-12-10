@@ -9,6 +9,7 @@ import { isAbortError } from '@/utils/format'
 import {
   annualizedVolatility,
   historicalPercentile,
+  MARKET_CATEGORY_ORDER,
   periodStats,
   rollingVolatility,
   validPoints,
@@ -26,8 +27,8 @@ const emit = defineEmits<{
  * 常量：分类、核心资产、市场状态资产、时间区间
  * ------------------------------------------------------------------ */
 
-// 左侧资产导航的分类顺序（以后端实际 category 值为准）
-const CATEGORY_ORDER = ['中国权益', '全球权益', '大宗商品', '外汇', '全球债券', '另类'] as const
+// 左侧资产导航的分类顺序（与行情走势左侧列表共用同一常量）
+const CATEGORY_ORDER = MARKET_CATEGORY_ORDER
 
 // GLOBAL MARKETS 表格的四个切换标签 → 对应分类集合
 const TABLE_TABS: { key: 'equity' | 'commodities' | 'fx' | 'rates'; label: string; categories: string[] }[] = [
@@ -673,14 +674,6 @@ function macroFactText(event: CalendarEvent): string {
 
       <!-- 右侧：关注信息栏 -->
       <aside class="watchbar">
-        <!-- WATCHLIST -->
-        <section class="panel watch-module">
-          <div class="watch-module__head">
-            <span class="section-title">自选资产</span>
-          </div>
-          <p class="watch-module__empty">暂无自选资产。自选管理功能尚未接入，后续可在资产详情中标记关注。</p>
-        </section>
-
         <!-- RISK MONITOR -->
         <section class="panel watch-module">
           <div class="watch-module__head">

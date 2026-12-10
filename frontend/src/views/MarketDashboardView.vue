@@ -20,6 +20,7 @@ import type {
   MarketSeries,
 } from '@/types/market'
 import { isAbortError } from '@/utils/format'
+import { MARKET_CATEGORY_ORDER } from '@/utils/marketOverview'
 
 type RangeKey = '1m' | '3m' | '1y' | '3y' | 'all'
 type ViewMode = 'single' | 'compare' | 'ranking'
@@ -77,25 +78,27 @@ const locateDate = ref('')
 let locateSeq = 0
 const assetsScroll = ref<HTMLElement | null>(null)
 
+/** 资产分类与顺序与「市场总览」左侧导航保持一致，组内保持接口返回顺序。 */
 const filteredGroups = computed(() => {
   const text = keyword.value.trim().toLowerCase()
   const groups: { category: string; items: MarketAsset[] }[] = []
-  const index = new Map<string, number>()
 
-  for (const asset of assets.value) {
-    if (text) {
-      const hit =
+  for (const category of MARKET_CATEGORY_ORDER) {
+    const items = assets.value.filter((asset) => {
+      if (asset.category !== category) {
+        return false
+      }
+      if (!text) {
+        return true
+      }
+      return (
         asset.name.toLowerCase().includes(text) ||
         (asset.wind_code ?? '').toLowerCase().includes(text)
-      if (!hit) {
-        continue
-      }
+      )
+    })
+    if (items.length) {
+      groups.push({ category, items })
     }
-    if (!index.has(asset.category)) {
-      index.set(asset.category, groups.length)
-      groups.push({ category: asset.category, items: [] })
-    }
-    groups[index.get(asset.category)!].items.push(asset)
   }
   return groups
 })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 
 import { listMarketAssets } from '@/api/market'
 import { fetchAlerts } from '@/api/pipeline'
@@ -165,6 +166,13 @@ function retryLoad(): void {
   void loadPipelineAlerts()
 }
 
+/** 点击事件行会切到行情走势；定位失败时用轻提示兜底（面板已随 tab 切换隐藏）。 */
+watch(locateStatus, (value) => {
+  if (value === 'not-found' || value === 'load-error') {
+    ElMessage.warning(locateMessage.value || '未找到对应行情数据，无法定位事件日期')
+  }
+})
+
 onMounted(async () => {
   try {
     const response = await listMarketAssets()
@@ -226,20 +234,19 @@ onMounted(async () => {
     </nav>
 
     <div v-show="props.view === 'market'" class="monitor__market">
-      <AlertSummaryBar />
       <MarketDashboardView :initial-asset="props.initialAsset" @open-research="emit('open-research', $event)" />
+    </div>
+    <div v-if="props.view === 'risk'" class="monitor__market">
+      <AlertSummaryBar />
       <AlertWorkspacePanel
         :selected-id="selectedAlert ? selectedAlert.id : null"
         :locate-status="locateStatus"
         :locate-message="locateMessage"
         @locate="onLocate"
       />
-    </div>
-    <div v-if="props.view === 'risk'">
       <RiskMonitorView />
+      <MarketStatePanel :live-state="pipelineState" />
     </div>
-
-    <MarketStatePanel :live-state="pipelineState" />
   </div>
 </template>
 

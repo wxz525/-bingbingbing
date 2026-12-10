@@ -6,6 +6,16 @@
 
 export type Point = [string, number]
 
+/** 行情资产分类展示顺序：市场总览左侧导航与市场监控行情走势共用，保证两处顺序一致。 */
+export const MARKET_CATEGORY_ORDER = [
+  '中国权益',
+  '全球权益',
+  '大宗商品',
+  '外汇',
+  '全球债券',
+  '另类',
+] as const
+
 const TRADING_DAYS = 252
 
 export interface PeriodStats {

@@ -52,6 +52,26 @@ class IndicatorNotFound(ApiError):
         super().__init__(404, "INDICATOR_NOT_FOUND", "宏观指标不存在")
 
 
+class PipelineTaskNotFound(ApiError):
+    def __init__(self, task_id: int) -> None:
+        super().__init__(404, "PIPELINE_TASK_NOT_FOUND", f"流水线任务 {task_id} 不存在")
+
+
+class PipelineStateNotFound(ApiError):
+    def __init__(self) -> None:
+        super().__init__(404, "PIPELINE_STATE_NOT_FOUND", "尚无市场状态快照，请先提交一次回放任务")
+
+
+class PipelineUnknownAsset(ApiError):
+    def __init__(self, unknown: list[str]) -> None:
+        super().__init__(
+            400,
+            "PIPELINE_UNKNOWN_ASSET",
+            "存在行情库中不存在的资产",
+            {"assets": "、".join(unknown)},
+        )
+
+
 def error_content(code: str, message: str, field_errors: dict[str, str] | None = None) -> dict[str, Any]:
     return {
         "code": code,

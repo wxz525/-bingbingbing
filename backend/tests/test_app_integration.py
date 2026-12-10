@@ -114,6 +114,9 @@ def app(tmp_path, monkeypatch):
         calendar_db_path=calendar_db,
         twitter_db_path=twitter_db,
         wechat_db_path=wechat_db,
+        state_db_path=tmp_path / "state.db",
+        # 集成测试不启动流水线后台线程，任务由用例显式驱动
+        pipeline_enabled=False,
         cors_origins=["http://localhost:5173"],
     )
     monkeypatch.setattr("app.main.get_settings", lambda: settings)
@@ -139,6 +142,9 @@ def test_all_routers_registered(app):
         "/api/v1/economic-calendar/events",
         "/api/v1/twitter/posts",
         "/api/v1/wechat/articles",
+        "/api/v1/pipeline/tasks",
+        "/api/v1/pipeline/state/latest",
+        "/api/v1/pipeline/alerts",
     }
     for path in expected:
         assert path in paths, f"缺少路由: {path}"

@@ -177,6 +177,11 @@ docker compose up -d --build        # 改代码后重建
 | `GET /api/v1/auth/me` | 查询当前身份与角色 |
 | `GET /api/v1/admin/status` | 数据源文件状态、限流开关、WS 连接数（仅 admin） |
 | `WS /api/v1/ws/market` | 实时行情推送（WebSocket，不在 OpenAPI 中展示） |
+| `POST /api/v1/pipeline/tasks` | 提交市场状态回放任务（异步，立即返回任务号） |
+| `GET /api/v1/pipeline/tasks` `/tasks/{id}` | 任务状态、重试次数与实测耗时 |
+| `GET /api/v1/pipeline/state/latest` `/states` | 最新市场状态快照与历史序列 |
+| `GET /api/v1/pipeline/alerts` | 预警事件列表（支持 `level`、`trade_date` 过滤） |
+| `POST /api/v1/pipeline/demo/seed` `DELETE /api/v1/pipeline/demo` | 生成 / 清理确定性演示行情 |
 
 ### 认证与权限（JWT）
 
@@ -253,6 +258,7 @@ socket.onclose = () => setTimeout(() => location.reload(), 3000) // 示例；前
 | S→C | `{"type":"hello",...}` | 建连后首帧，含协议版本、间隔、预警阈值 |
 | S→C | `{"type":"subscribed","assets":[...],"unknown":[...]}` | 订阅结果，未知标的在 `unknown` 中返回 |
 | S→C | `{"type":"snapshot","items":[...],"alerts":[...],"missing":[...]}` | 最新价、日变动、异动预警 |
+| S→C | `{"type":"pipeline","state":{...},"alerts":[...]}` | 最新市场状态与最近 5 条预警（已落库状态时随每次推送附带） |
 | S→C | `{"type":"heartbeat"}` / `{"type":"pong"}` / `{"type":"status"}` | 无订阅时的保活帧 |
 | S→C | `{"type":"error","code":"INVALID_MESSAGE"}` | 非法 JSON / 非法参数 / 未知操作 |
 
@@ -260,6 +266,147 @@ socket.onclose = () => setTimeout(() => location.reload(), 3000) // 示例；前
 同一标的 300 秒内只提醒一次。异常与重连约定：鉴权失败关闭码 `4401`，服务端内部异常 `1011`；
 前端 [useMarketSocket.ts](frontend/src/composables/useMarketSocket.ts) 实现了 1s→30s 指数退避 + 抖动重连、
 25 秒心跳、重连后自动重订阅，并在「市场监控」页展示连接状态。
+
+### 市场状态与风险预警流水线
+
+#### 现状盘点：哪些是真实计算，哪些只是静态数据
+
+| 环节 | 现状 | 性质 |
+| --- | --- | --- |
+| 数据接入 | `data/目标资产价格变量` 的 Excel → `app/scripts/import_market.py` → `market.db`（39 个资产、日频、至 2026-04-30） | 真实 ETL，但只在 `--profile init` 的 `data-init` 中执行一次 |
+| 行情接口 | `/api/v1/market/*` 从 `market.db` 读取，比值/利差/排名按序列实时折算 | 真实计算 |
+| ETL 数仓 | `data‑etl/` 写入 MySQL / ClickHouse / MinIO | 真实，但 backend 运行时不读这些库 |
+| 消息/任务处理 | 无 Kafka / 无队列，FastAPI 同步直读 SQLite | **缺失** |
+| 特征计算 | 后端无；`StateQuadrantPanel.vue` 在浏览器里算 40 日趋势×波动 | **前端展示** |
+| 市场状态识别 | 无后端结论，仅前端象限散点 | **前端展示** |
+| 风险预警 | WS 只推「较上一交易日涨跌幅 ≥ 阈值」；波动率异常在前端用接口序列现算，刷新即丢 | 部分真实、**无落库** |
+| API / 实时推送 | REST + WS 已有，但无状态/预警数据可推 | 仅行情 |
+
+因此本次补齐的链路是：**任务队列 → 特征 → 状态 → 预警 → 落库 → REST/WS → 前端**，
+并复用既有 `market.db`、`/api/v1/market/*`、`/api/v1/ws/market` 和「市场监控」页面。
+
+#### 链路与组件
+
+```
+market.db(行情) ──读──▶ PipelineWorker(后台线程, 每 0.5s 轮询任务表)
+                              │  特征计算 features.py（纯函数）
+                              │  状态识别 regime.py（趋势投票 + 波动中位数）
+                              │  预警生成 alerts.py（4 条规则 + 5 日冷却）
+                              ▼
+                        state.db(任务/状态/预警) ──▶ REST /api/v1/pipeline/*
+                                                 └▶ WS pipeline 帧
+                                                 └▶ 前端「市场状态识别」面板
+```
+
+新增代码全部在 `backend/app/pipeline/`：`store.py`（任务队列与落库）、`source.py`（读行情）、
+`features.py`、`regime.py`、`alerts.py`（纯计算）、`worker.py`（后台处理）、`api.py`（接口）、
+`demo.py`（可复现演示数据）。前端新增 `components/MarketStatePanel.vue`、`api/pipeline.ts`、
+`types/pipeline.ts`，并在 `useMarketSocket` 中解析 `pipeline` 帧。
+
+#### 为什么不引入 Kafka / Flink
+
+1. **数据规模不匹配**：39 个资产 × 约 3000 个交易日 ≈ 12 万行，日增量 39 行。Kafka broker 与
+   Flink JobManager/TaskManager 都是常驻集群（合计内存 >1.5 GB），为每日几十行数据引入两套有状态
+   服务，运维成本远高于收益。
+2. **计算形态不需要流式语义**：特征是单序列窗口函数，回放按 bar 串行推进；实测单 bar 处理
+   p50 1.4 ms（见下），没有事件乱序、事件时间窗口、跨流 join 或 exactly-once 需求——重复回放
+   本身就是幂等的（状态按 `trade_date` 覆盖、预警按 `(scope, rule, trade_date)` 唯一）。
+3. **没有运行时可依赖**：现有 `docker-compose.yml` 只有 MySQL / ClickHouse / MinIO，backend 与
+   `data‑etl` 中没有任何 Kafka/Flink 引用；新增 broker 还会带来 kraft/zk、分区、消费位点与
+   监控的额外运维。
+4. **替代实现已满足「消息/任务处理」语义**：`state.db` 的 `pipeline_tasks` 表就是持久消息队列
+   （`pending/running/succeeded/failed` + `attempts` + `max_attempts`），worker 用
+   `BEGIN IMMEDIATE` 事务原子领取，多 uvicorn worker 并发下同一任务只会被处理一次（实测 3 个任务
+   分别落在 3 个进程，`attempts` 全为 1）。失败自动退避重试，超过次数置 `failed` 并记录错误。
+   若后续接入分钟级 tick 或多机部署，只需把 `worker.py` 的 `_drain` 换成 Kafka consumer、
+   把 `PipelineStore` 换成共享数据库，算法模块（features/regime/alerts）无需改动。
+
+**没有引入任何未被调用的依赖**：`backend/requirements.txt` 未新增一行，Kafka/Flink 也未加入 compose。
+
+#### 数据、频率、窗口、状态标签与预警规则
+
+| 项 | 取值 |
+| --- | --- |
+| 数据来源 | `market.db` 的 `market_series`（与行情接口同一份 SQLite），默认回放 10 个核心风险资产 |
+| 计算频率 | 日频；任务按需触发（默认最近 120 个交易日），worker 每 `PIPELINE_WORKER_POLL_SECONDS`（默认 0.5 s）轮询一次 |
+| 特征窗口 | `ret_1d/ret_5d/ret_20d`；`vol_20`＝20 日收益率标准差 × √252；`vol_pct_120`＝当前 `vol_20` 在最近 120 个 `vol_20` 观测中的分位（<60 个观测不出值）；`ma_gap_20`；`drawdown_60`；市场级 `breadth_20`＝20 日上涨资产占比 |
+| 趋势标签 | `ret_20d ≥ +3%` → 上行；`≤ -3%` → 下行；其余 → 震荡 |
+| 波动档位 | `vol_pct_120 ≥ 80` → 高；`≤ 40` → 低；其余 → 中 |
+| 单资产标签 | `{trend}_{vol_bucket}_vol`，共 9 种，如 `bull_high_vol` |
+| 市场标签 | 核心资产趋势投票最高票 ≥ 60%（10 个资产即 6/10、6 个即 4/6），波动档位取中位数；趋势不足共识 → `mixed`；`confidence`＝趋势最高票占比 |
+| 预警规则 | `PRICE_MOVE`：`|ret_1d|` ≥ 3% warning / ≥ 5% high；`VOL_SPIKE`：`vol_pct_120` ≥ 90 warning / ≥ 97 high（需 ≥60 个波动观测）；`DRAWDOWN`：`drawdown_60` ≤ -10% warning / ≤ -20% high；`STATE_SHIFT`：稳定状态（非 mixed）之间切换，切入「下行 · 高波动」为 high |
+| 冷却 | 同一「对象 + 规则」5 个交易日内只触发一次（按 bar 序号，不是墙钟）；入库另有唯一约束兜底 |
+
+#### 演示数据与操作步骤
+
+演示行情由 `app/pipeline/demo.py` 生成：固定种子 `20260430`、6 条 `DEMO-` 前缀序列、400 个交易日，
+路径包含「上行低波 → 上行高波 → 下行高波（含单日跳空）→ 震荡低波」，因此可稳定触发四类预警。
+资产 `status='demo'`，不会出现在 `/api/v1/market/assets` 里，可用 `DELETE /api/v1/pipeline/demo` 清理。
+
+```powershell
+# 0) 首次部署（重建带流水线代码的镜像）
+docker compose up -d --build backend frontend
+
+# 1) 真实行情回放：提交任务 → 查询任务 → 查看状态与预警
+$body = @{ task_type = "replay"; bars = 120 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/v1/pipeline/tasks `
+  -ContentType "application/json" -Body $body
+Invoke-RestMethod http://localhost:8080/api/v1/pipeline/tasks/1
+Invoke-RestMethod http://localhost:8080/api/v1/pipeline/state/latest
+Invoke-RestMethod "http://localhost:8080/api/v1/pipeline/alerts?limit=10"
+
+# 2) 演示数据：写入 → 用它回放 → 清理
+$seeded = Invoke-RestMethod -Method Post "http://localhost:8080/api/v1/pipeline/demo/seed?days=400"
+$payload = @{ task_type = "replay"; bars = 120; assets = $seeded.assets; core_assets = $seeded.assets } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/v1/pipeline/tasks `
+  -ContentType "application/json" -Body $payload
+Invoke-RestMethod -Method Delete http://localhost:8080/api/v1/pipeline/demo
+```
+
+容器内也可直接跑 CLI：
+
+```bash
+docker compose exec backend python -m app.pipeline.demo            # 写入演示行情
+docker compose exec backend python -m app.pipeline.demo --clean    # 清理
+```
+
+前端：打开 http://localhost:8080 「市场监控」页顶部新增「市场状态识别」面板，可直接点
+「回放最近 120 日」（真实资产）或「演示数据回放」（自动写入 + 回放），并展示共识度、20 日广度、
+各资产特征/状态、最新预警，以及任务实测耗时；底部可清理演示数据。WS 已连接时，每个推送周期
+会额外收到 `pipeline` 帧用于实时刷新。
+
+#### 实测结果（本机 Docker Desktop / Windows，4 个 uvicorn worker）
+
+以下为本机实际运行（独立临时容器、端口 8010、独立 state 库，未重启生产容器）测得的数值：
+
+| 指标 | 实测 |
+| --- | --- |
+| 单任务回放 120 根 bar（10 个真实核心资产） | 任务总耗时 **204 ms**；单 bar p50 **1.33 ms**、p95 **2.35 ms**、max 17.3 ms |
+| 提交接口 `POST /tasks`（冷启动首请求） | 401.5 ms；之后 314–2 638 ms（3 个任务同时提交时容器 CPU 争用） |
+| 客户端 POST → 任务完成 | 1 232 ms（含 200 ms 轮询粒度与首请求冷启动） |
+| 3 个任务并发（4 worker） | 任务耗时 176 / 189 / 3 707 ms：三进程同时写同一 SQLite 时其中一个任务出现锁等待（单 bar max 753 ms、p95 36.5 ms）；`attempts` 均为 1，分别由 pid 9 / 10 / 11 处理；重复回放新增预警 **0** 条（幂等） |
+| 最新状态（2026-04-30） | `bull_mid_vol`，置信度 0.8（8/10 上行），`breadth_20` 0.8；回放区间 2026-01-01 ~ 2026-04-30 |
+| 预警 | 120 个交易日内 174 条：`VOL_SPIKE` 75、`PRICE_MOVE` 49、`DRAWDOWN` 41、`STATE_SHIFT` 9；warning 110 / high 64。最新几条：WTI 原油 60 日回撤 11.5%、WTI 单日 +3.04%、状态由「上行 · 高波动」切至「上行 · 中波动」 |
+| 演示数据回放 | 180 条预警，p50 0.9 ms / p95 1.18 ms，任务耗时 114 ms，末态 `bull_low_vol`（置信度 1.0） |
+| `GET /market/assets`（39 资产） | 首次 792.5 ms（冷启动），后续为缓存读数 |
+| `GET /state/latest` | 首次 73.6 ms；`GET /alerts?limit=5` 5.9 ms；`GET /states?limit=500` 25.0 ms |
+| WS `snapshot → pipeline` 帧间隔 | 1.1 / 1.3 / 1.1 ms（推送间隔按订阅的 1 s） |
+
+说明：状态序列中会出现 `mixed`，表示当日核心资产没有形成 60% 的趋势共识，这是规则的真实输出；
+`STATE_SHIFT` 只在两个稳定状态之间切换时触发，跳过 `mixed` 过渡日。
+
+#### 测试
+
+```powershell
+cd backend
+python -m pytest tests/test_pipeline_features.py tests/test_pipeline_regime.py `
+  tests/test_pipeline_alerts.py tests/test_pipeline_store.py `
+  tests/test_pipeline_worker.py tests/test_pipeline_api.py -q
+```
+
+覆盖：窗口与分位计算、数据不足兜底、趋势/波动阈值、市场共识与中位数、四类预警分级与 5 日冷却、
+任务原子领取/失败重试/幂等入库、单事务写 bar、后台线程消费队列、API 契约（400/404/422）与
+真实数据流（种子 → 回放 → 状态/预警落库 → 查询）。
 
 ### GraphQL 评估结论
 

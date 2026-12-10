@@ -11,6 +11,7 @@
     {"type": "pong", "ts": "..."}
     {"type": "subscribed", "assets": [...], "unknown": [...], "interval": 5}
     {"type": "snapshot", "items": [...], "alerts": [...], "missing": [...]}
+    {"type": "pipeline", "state": {...}, "alerts": [...]}   # 市场状态/预警（有快照时）
     {"type": "heartbeat", "ts": "..."}
     {"type": "status", ...}
     {"type": "error", "code": "...", "message": "..."}
@@ -119,6 +120,29 @@ async def _send_error(websocket: WebSocket, code: str, message: str) -> None:
     await websocket.send_json({"type": "error", "code": code, "message": message, "ts": _iso_now()})
 
 
+def _pipeline_frame(store: Any) -> dict[str, Any] | None:
+    """最新市场状态 + 最近预警；没有任何状态快照时返回 None（不发送空帧）。"""
+    state = store.latest_state()
+    if state is None:
+        return None
+    return {
+        "type": "pipeline",
+        "ts": _iso_now(),
+        "state": state,
+        "alerts": store.list_alerts(limit=5),
+    }
+
+
+async def _push_pipeline(websocket: WebSocket, store: Any) -> None:
+    try:
+        frame = await asyncio.to_thread(_pipeline_frame, store)
+    except Exception:
+        logger.warning("读取市场状态快照失败，跳过 pipeline 帧", exc_info=True)
+        return
+    if frame is not None:
+        await websocket.send_json(frame)
+
+
 async def _push_snapshot(
     websocket: WebSocket,
     cache: QuoteCache,
@@ -159,6 +183,9 @@ async def _push_snapshot(
             "missing": missing,
         }
     )
+    store = getattr(websocket.app.state, "pipeline_store", None)
+    if store is not None:
+        await _push_pipeline(websocket, store)
 
 
 @router.websocket("/api/v1/ws/market")

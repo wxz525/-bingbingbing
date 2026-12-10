@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,6 +29,9 @@ from app.market_repository import MarketDataRepository
 from app.market_service import MarketService
 from app.news_repository import NewsIndexRepository, SummaryRepository
 from app.news_service import NewsService
+from app.pipeline.api import pipeline_router
+from app.pipeline.store import PipelineStore
+from app.pipeline.worker import PipelineWorker
 from app.rate_limit import RateLimitMiddleware
 from app.realtime import QuoteCache
 from app.realtime import router as realtime_router
@@ -55,6 +59,9 @@ API_DESCRIPTION = """
 **实时行情**：`ws://<host>/api/v1/ws/market`，支持订阅、心跳与异动预警，
 协议见项目 README 的「WebSocket 实时行情」。
 
+**市场状态与预警**：`/api/v1/pipeline/*` 提交回放任务、查询市场状态快照与预警事件，
+状态与预警由后台 worker 从行情库计算后落库，并通过上面的 WebSocket 以 `pipeline` 帧推送。
+
 **错误结构**：所有 4xx/5xx 返回 `{code, message, field_errors}`，`code` 为稳定错误码。
 """
 
@@ -70,7 +77,17 @@ TAGS_METADATA = [
     {"name": "system", "description": "存活探针"},
     {"name": "admin", "description": "数据与运行状态（admin）"},
     {"name": "realtime", "description": "WebSocket 实时行情（不在 OpenAPI 中展示，见 README）"},
+    {"name": "pipeline", "description": "市场状态识别与风险预警流水线（任务、状态快照、预警、演示数据）"},
 ]
+
+
+@asynccontextmanager
+async def _lifespan(application: FastAPI):
+    """应用生命周期：退出时停止流水线后台线程。"""
+    yield
+    worker = getattr(application.state, "pipeline_worker", None)
+    if worker is not None:
+        worker.stop()
 
 
 def create_app() -> FastAPI:
@@ -91,6 +108,7 @@ def create_app() -> FastAPI:
         openapi_tags=TAGS_METADATA,
         contact={"name": "Fund Archive", "url": "https://github.com/wxz525/-bingbingbing"},
         license_info={"name": "Internal Use Only"},
+        lifespan=_lifespan,
     )
 
     # 限流在外层、CORS 在最外层，保证 429 响应同样携带跨域头。
@@ -136,6 +154,28 @@ def create_app() -> FastAPI:
         target=application.state.quote_cache.warm, name="quote-cache-warm", daemon=True
     ).start()
 
+    # ----- 市场状态 / 预警流水线：state.db（任务队列 + 状态 + 预警）+ 后台 worker -----
+    pipeline_store = PipelineStore(settings.state_db_path)
+    pipeline_ready = True
+    try:
+        pipeline_store.init_schema()
+    except Exception:
+        # 状态库不可写时关闭流水线（接口返回 503），避免 worker 反复空转报错
+        pipeline_ready = False
+        logger.exception("初始化流水线状态库失败，流水线已禁用：%s", settings.state_db_path)
+    application.state.pipeline_store = pipeline_store if pipeline_ready else None
+    application.state.pipeline_worker = None
+    if pipeline_ready and bool(getattr(settings, "pipeline_enabled", True)):
+        pipeline_worker = PipelineWorker(
+            pipeline_store,
+            settings.market_db_path,
+            core_assets=getattr(settings, "pipeline_core_asset_list", None),
+            poll_seconds=float(getattr(settings, "pipeline_worker_poll_seconds", 0.5)),
+            max_attempts=int(getattr(settings, "pipeline_max_attempts", 3)),
+        )
+        pipeline_worker.start()
+        application.state.pipeline_worker = pipeline_worker
+
     application.include_router(health_router)
     application.include_router(auth_router)
     application.include_router(realtime_router)
@@ -144,6 +184,7 @@ def create_app() -> FastAPI:
     application.include_router(futures_router)
     application.include_router(indicator_router)
     application.include_router(calendar_router)
+    application.include_router(pipeline_router)
     # 原始舆情与公众号数据属于受限数据，需要 analyst 及以上角色。
     application.include_router(twitter_router, dependencies=[Depends(require_roles("analyst"))])
     application.include_router(wechat_router, dependencies=[Depends(require_roles("analyst"))])

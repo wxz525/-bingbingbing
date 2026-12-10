@@ -125,6 +125,11 @@ services:
       FUTURES_DB_PATH: /app/cache/futures.db
       MARKET_DB_PATH: /app/cache/market.db
       REPORTS_DB_PATH: /app/cache/reports.db
+      # 市场状态/预警流水线：任务队列 + 状态 + 预警（与行情库同一命名卷，可写）
+      STATE_DB_PATH: /app/cache/state.db
+      PIPELINE_ENABLED: ${PIPELINE_ENABLED:-true}
+      PIPELINE_WORKER_POLL_SECONDS: ${PIPELINE_WORKER_POLL_SECONDS:-0.5}
+      PIPELINE_MAX_ATTEMPTS: ${PIPELINE_MAX_ATTEMPTS:-3}
       UVICORN_WORKERS: ${UVICORN_WORKERS:-4}
       AUTH_ENABLED: ${AUTH_ENABLED:-false}
       AUTH_USERS: ${AUTH_USERS:-}

@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -367,4 +368,86 @@ class SystemStatusResponse(BaseModel):
     rate_limit: RateLimitStatus
     datasets: list[DatasetStatus]
     websocket_clients: int
+
+
+# ---------------------------------------------------------------------------
+# 市场状态与风险预警流水线
+# ---------------------------------------------------------------------------
+class PipelineTaskRequest(BaseModel):
+    """提交一条流水线任务（当前仅支持按交易日回放）。"""
+
+    task_type: Literal["replay"] = Field(default="replay", description="任务类型，当前仅支持 replay")
+    assets: list[str] | None = Field(
+        default=None, max_length=20, description="参与计算与预警的资产，默认取配置中的核心资产"
+    )
+    core_assets: list[str] | None = Field(
+        default=None, max_length=20, description="参与市场状态投票的核心资产，默认同上"
+    )
+    bars: int = Field(default=120, ge=5, le=1000, description="回放最近多少个交易日")
+
+
+class PipelineTaskInfo(BaseModel):
+    id: int
+    task_type: str
+    status: str = Field(description="pending / running / succeeded / failed")
+    params: dict[str, Any]
+    result: dict[str, Any] | None = None
+    error: str | None = None
+    attempts: int
+    max_attempts: int
+    worker: str | None = None
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+class PipelineTaskListResponse(BaseModel):
+    items: list[PipelineTaskInfo]
+
+
+class PipelineStateItem(BaseModel):
+    trade_date: str
+    label: str = Field(description="bull/mixed/... 与 low/mid/high 波动组合的状态标签")
+    trend: str
+    vol_bucket: str
+    confidence: float = Field(description="核心资产中同一状态标签的占比（0-1）")
+    breadth_20: float | None = Field(default=None, description="20 日上涨资产占比（0-1）")
+    details: dict[str, Any] = Field(default_factory=dict, description="各资产特征、投票明细")
+    computed_at: str
+    task_id: int | None = None
+
+
+class PipelineStateListResponse(BaseModel):
+    items: list[PipelineStateItem]
+
+
+class PipelineAlertItem(BaseModel):
+    id: int
+    trade_date: str
+    rule: str = Field(description="PRICE_MOVE / VOL_SPIKE / DRAWDOWN / STATE_SHIFT")
+    level: str = Field(description="warning / high")
+    scope: str = Field(description="资产名，市场级规则为 MARKET")
+    value: float | None = None
+    threshold: float | None = None
+    message: str
+    created_at: str
+    task_id: int | None = None
+
+
+class PipelineAlertListResponse(BaseModel):
+    items: list[PipelineAlertItem]
+    total: int
+
+
+class PipelineDemoSeedResponse(BaseModel):
+    assets: list[str]
+    rows: int
+    start_date: str
+    end_date: str
+    seed: int | None = None
+
+
+class PipelineDemoPurgeResponse(BaseModel):
+    assets: int
+    rows: int
 

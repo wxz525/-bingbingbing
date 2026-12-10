@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     futures_db_path_override: str = Field(default="", alias="FUTURES_DB_PATH")
     market_db_path_override: str = Field(default="", alias="MARKET_DB_PATH")
     reports_db_path_override: str = Field(default="", alias="REPORTS_DB_PATH")
+    state_db_path_override: str = Field(default="", alias="STATE_DB_PATH")
     ark_api_key: str = ""
     ark_base_url: str = "https://ark.cn-beijing.volces.com/api/v3"
     ark_model: str = ""
@@ -61,6 +62,17 @@ class Settings(BaseSettings):
     ws_max_assets: int = Field(default=10, ge=1, le=50)
     ws_alert_threshold: float = Field(default=3.0, gt=0, le=100)
     ws_cache_ttl_seconds: float = Field(default=300.0, ge=5, le=3600)
+
+    # ----- 市场状态识别与风险预警流水线 -----
+    # 默认开启：后台线程轮询 state.db 中的任务表，不引入 Kafka/Flink（理由见 README）。
+    pipeline_enabled: bool = True
+    pipeline_worker_poll_seconds: float = Field(default=0.5, ge=0.05, le=60)
+    pipeline_max_attempts: int = Field(default=3, ge=1, le=10)
+    # 参与市场状态投票的核心资产（逗号分隔），默认 6 个权益指数 + 4 个跨资产风险标的
+    pipeline_core_assets: str = (
+        "沪深300,中证500,创业板指,恒生指数,标普500,纳斯达克100,"
+        "COMEX黄金期货,WTI原油,美元指数DXY,比特币BTC"
+    )
 
     @property
     def ark_enabled(self) -> bool:
@@ -135,6 +147,14 @@ class Settings(BaseSettings):
     @property
     def reports_db_path(self) -> Path:
         return self._resolve_db_path(self.reports_db_path_override, "reports")
+
+    @property
+    def state_db_path(self) -> Path:
+        return self._resolve_db_path(self.state_db_path_override, "state")
+
+    @property
+    def pipeline_core_asset_list(self) -> list[str]:
+        return [item.strip() for item in self.pipeline_core_assets.split(",") if item.strip()]
 
     @field_validator("default_operator", "etl_system_operator")
     @classmethod

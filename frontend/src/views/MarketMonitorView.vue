@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 
 import { listMarketAssets } from '@/api/market'
 import MarketAlertPopover from '@/components/MarketAlertPopover.vue'
+import MarketStatePanel from '@/components/MarketStatePanel.vue'
 import { useMarketAlertLink } from '@/composables/useMarketAlertLink'
 import {
   LEVEL_LABEL,
@@ -42,7 +43,7 @@ function selectTab(key: MonitorView): void {
   emit('update:view', key)
 }
 
-const { status, attempt, alerts, quotes, subscribe } = useMarketSocket()
+const { status, attempt, alerts, quotes, pipelineState, pipelineAlerts, subscribe } = useMarketSocket()
 const { selectedAlert, locateStatus, locateMessage, selectAlert } = useMarketAlertLink()
 
 const assets = ref<MarketAsset[]>([])
@@ -218,6 +219,8 @@ onMounted(async () => {
         </template>
       </MarketAlertPopover>
     </header>
+
+    <MarketStatePanel :live-state="pipelineState" :live-alerts="pipelineAlerts" />
 
     <nav class="monitor__tabs" aria-label="市场监控子栏目">
       <button

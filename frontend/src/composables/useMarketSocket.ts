@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref } from 'vue'
 
 import { getApiBaseUrl } from '@/api/http'
+import type { PipelineAlert, PipelineState } from '@/types/pipeline'
 
 export type SocketStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed'
 
@@ -27,6 +28,13 @@ interface SnapshotFrame {
   items: QuoteFrame[]
   alerts: AlertFrame[]
   missing: string[]
+}
+
+interface PipelineFrame {
+  type: 'pipeline'
+  ts: string
+  state: PipelineState
+  alerts: PipelineAlert[]
 }
 
 const TOKEN_KEY = 'fund-archive-token'
@@ -59,6 +67,8 @@ export function useMarketSocket(options: { intervalSeconds?: number; onAlert?: (
   const lastMessageAt = ref<number | null>(null)
   const quotes = ref<Record<string, QuoteFrame>>({})
   const alerts = ref<AlertFrame[]>([])
+  const pipelineState = ref<PipelineState | null>(null)
+  const pipelineAlerts = ref<PipelineAlert[]>([])
 
   let socket: WebSocket | null = null
   let manualClose = false
@@ -128,6 +138,12 @@ export function useMarketSocket(options: { intervalSeconds?: number; onAlert?: (
       case 'snapshot':
         handleSnapshot(frame as unknown as SnapshotFrame)
         break
+      case 'pipeline': {
+        const pipeline = frame as unknown as PipelineFrame
+        if (pipeline.state) pipelineState.value = pipeline.state
+        if (Array.isArray(pipeline.alerts)) pipelineAlerts.value = pipeline.alerts
+        break
+      }
       case 'error':
         console.warn('[market-ws]', frame.code, frame.message)
         break
@@ -189,5 +205,16 @@ export function useMarketSocket(options: { intervalSeconds?: number; onAlert?: (
 
   onBeforeUnmount(disconnect)
 
-  return { status, attempt, lastMessageAt, quotes, alerts, connect, subscribe, disconnect }
+  return {
+    status,
+    attempt,
+    lastMessageAt,
+    quotes,
+    alerts,
+    pipelineState,
+    pipelineAlerts,
+    connect,
+    subscribe,
+    disconnect,
+  }
 }

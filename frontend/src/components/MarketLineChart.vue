@@ -4,6 +4,8 @@ import { computed, ref } from 'vue'
 const props = defineProps<{
   points: [string, number][]
   field: string
+  /** 选中异动在行情曲线上的落点：仅渲染一个红色实心圆点，不附带任何文字或辅助线。 */
+  alertMarker?: { date: string; value: number } | null
 }>()
 
 type SeriesKey = 'close' | 'ma5' | 'ma20' | 'ma60' | 'boll'
@@ -286,6 +288,25 @@ const hoverPoint = computed(() => {
     y: (yFor(point[1]) / HEIGHT) * 100,
   }
 })
+
+/**
+ * 异动标记落点：必须命中当前可视点中日期严格匹配的那一个，
+ * 取该点的真实行情数值计算 y，确保圆点准确落在原始行情曲线上。
+ */
+const alertMarkerPoint = computed(() => {
+  const marker = props.alertMarker
+  if (!marker) {
+    return null
+  }
+  const index = props.points.findIndex((point) => point[0] === marker.date)
+  if (index < 0) {
+    return null
+  }
+  return {
+    x: xFor(index),
+    y: yFor(props.points[index][1]),
+  }
+})
 </script>
 
 <template>
@@ -409,6 +430,16 @@ const hoverPoint = computed(() => {
           </text>
         </g>
       </g>
+
+      <circle
+        v-if="alertMarkerPoint"
+        :cx="alertMarkerPoint.x"
+        :cy="alertMarkerPoint.y"
+        r="4.5"
+        fill="#FF354F"
+        stroke="none"
+        class="market-chart__alert-marker"
+      />
 
       <g v-if="hoverPoint">
         <line
@@ -600,6 +631,10 @@ const hoverPoint = computed(() => {
   fill: var(--accent);
   stroke: var(--bg-page);
   stroke-width: 2;
+}
+
+.market-chart__alert-marker {
+  pointer-events: none;
 }
 
 .market-chart__tooltip {

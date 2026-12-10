@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 import {
   getMarketCompare,
@@ -12,6 +12,7 @@ import MarketCompareChart from '@/components/MarketCompareChart.vue'
 import MarketLineChart from '@/components/MarketLineChart.vue'
 import MarketRankingChart from '@/components/MarketRankingChart.vue'
 import StateQuadrantPanel from '@/components/StateQuadrantPanel.vue'
+import { useMarketAlertLink } from '@/composables/useMarketAlertLink'
 import type {
   MarketAsset,
   MarketCompareResponse,
@@ -67,6 +68,15 @@ let rankingController: AbortController | null = null
 
 let seriesController: AbortController | null = null
 
+// 异动悬浮窗与走势图的共享选中状态（模块级单例）。
+const { selectedAlert, setLocate, clearAlert } = useMarketAlertLink()
+
+/** 由异动联动触发的临时定位日期：命中后将可视窗口收敛到该日前后约 40 个交易日。 */
+const locateDate = ref('')
+/** 快速连续点击异动时的竞态令牌：仅最新一次选中的结果会被应用。 */
+let locateSeq = 0
+const assetsScroll = ref<HTMLElement | null>(null)
+
 const filteredGroups = computed(() => {
   const text = keyword.value.trim().toLowerCase()
   const groups: { category: string; items: MarketAsset[] }[] = []
@@ -96,14 +106,44 @@ const selectedAsset = computed(
 
 const visiblePoints = computed<[string, number][]>(() => {
   const all = series.value?.points ?? []
+  if (!all.length) {
+    return all
+  }
+  // 异动联动定位：优先展示触发日前约 30 个交易日、后最多 10 个已有交易日。
+  if (locateDate.value) {
+    const index = all.findIndex((point) => point[0] === locateDate.value)
+    if (index >= 0) {
+      const start = Math.max(0, index - 30)
+      const end = Math.min(all.length - 1, index + 10)
+      return all.slice(start, end + 1)
+    }
+  }
   const option = RANGE_OPTIONS.find((item) => item.value === range.value)
-  if (!all.length || !option?.days) {
+  if (!option?.days) {
     return all
   }
   const lastDate = Date.parse(all[all.length - 1][0])
   const cutoff = lastDate - option.days * 24 * 60 * 60 * 1000
   const startIndex = all.findIndex((point) => Date.parse(point[0]) >= cutoff)
   return startIndex <= 0 ? all : all.slice(startIndex)
+})
+
+/**
+ * 当前选中异动在可视行情中的落点。
+ * 仅当选中异动属于当前资产且其触发日期仍在可视区间内时才返回标记，
+ * 否则返回 null（图表不绘制任何点，避免在错误位置或旧资产上标记）。
+ */
+const alertMarkerPoint = computed(() => {
+  const alert = selectedAlert.value
+  if (!alert || alert.assetName !== selectedName.value) {
+    return null
+  }
+  const index = visiblePoints.value.findIndex((point) => point[0] === alert.triggerDate)
+  if (index < 0) {
+    return null
+  }
+  const point = visiblePoints.value[index]
+  return { date: point[0], value: point[1] }
 })
 
 const latestPoint = computed(() =>
@@ -408,6 +448,9 @@ const compareFull = computed(() => compareNames.value.length >= MAX_COMPARE)
 
 function onAssetClick(asset: MarketAsset): void {
   if (viewMode.value !== 'compare') {
+    // 用户手动切换资产：清除异动选中与定位，避免旧标记残留在错误资产上。
+    clearAlert()
+    locateDate.value = ''
     void selectAsset(asset.name)
     return
   }
@@ -486,6 +529,8 @@ async function loadRanking(): Promise<void> {
 }
 
 function onRankingSelect(name: string): void {
+  clearAlert()
+  locateDate.value = ''
   viewMode.value = 'single'
   void selectAsset(name)
 }
@@ -519,6 +564,8 @@ watch(compareNames, () => {
 })
 
 watch(range, () => {
+  // 用户手动切换时间范围：取消异动定位窗口；若异动日期仍在新区间内，红色标记自动保留。
+  locateDate.value = ''
   if (viewMode.value === 'compare') {
     void loadCompare()
   } else if (viewMode.value === 'ranking') {
@@ -534,10 +581,59 @@ watch(
   () => props.initialAsset,
   (name) => {
     if (name && assets.value.some((asset) => asset.name === name) && name !== selectedName.value) {
+      clearAlert()
+      locateDate.value = ''
       viewMode.value = 'single'
       void selectAsset(name)
     }
   },
+)
+
+function scrollActiveIntoView(): void {
+  const el = assetsScroll.value?.querySelector('.market-item--active') as HTMLElement | null
+  el?.scrollIntoView({ block: 'nearest' })
+}
+
+/**
+ * 异动联动核心：选中异动后切换到「行情走势」、加载目标资产、
+ * 定位到触发日期并准备红色圆点标记。必须等待目标资产行情就绪后再定位，
+ * 且用 locateSeq 令牌丢弃较早请求的结果，防止快速连点导致资产与图表错位。
+ */
+watch(
+  selectedAlert,
+  async (alert) => {
+    if (!alert) {
+      locateDate.value = ''
+      return
+    }
+    const seq = ++locateSeq
+    setLocate('locating', '')
+    if (viewMode.value !== 'single') {
+      viewMode.value = 'single'
+    }
+    if (alert.assetName !== selectedName.value || !series.value) {
+      await selectAsset(alert.assetName)
+      if (locateSeq !== seq) {
+        return
+      }
+    }
+    if (!series.value) {
+      setLocate('load-error', errorMessage.value || '行情加载失败')
+      locateDate.value = ''
+      return
+    }
+    const index = series.value.points.findIndex((point) => point[0] === alert.triggerDate)
+    if (index < 0) {
+      setLocate('not-found', '未在该资产行情中找到异动发生日期，无法定位')
+      locateDate.value = ''
+      return
+    }
+    locateDate.value = alert.triggerDate
+    setLocate('located', '')
+    await nextTick()
+    scrollActiveIntoView()
+  },
+  { flush: 'post' },
 )
 
 onMounted(() => {
@@ -556,7 +652,7 @@ onMounted(() => {
       />
 
       <div v-loading="assetLoading" class="market-view__assets">
-        <div class="market-view__assets-scroll">
+        <div ref="assetsScroll" class="market-view__assets-scroll">
           <div v-for="group in filteredGroups" :key="group.category" class="market-group">
           <div class="market-group__title">
             <span>{{ group.category }}</span>
@@ -697,6 +793,7 @@ onMounted(() => {
             v-if="visiblePoints.length"
             :points="visiblePoints"
             :field="series?.field ?? 'close'"
+            :alert-marker="alertMarkerPoint"
           />
           <el-empty
             v-else-if="!loading && !errorMessage"

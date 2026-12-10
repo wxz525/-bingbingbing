@@ -1,144 +1,27 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
-import { getMarketSeries } from '@/api/market'
-import type { MarketSeries } from '@/types/market'
-import { isAbortError } from '@/utils/format'
 import {
-  annualizedVolatility,
-  maxDrawdown,
-  rollingVolatility,
-  validPoints,
-  volatilityLevel,
-  type Point,
-} from '@/utils/marketOverview'
+  LEVEL_LABEL,
+  assets,
+  errorMessage,
+  events,
+  loadAll,
+  loading,
+  type RiskEvent,
+} from '@/composables/useMarketRiskEvents'
+import { volatilityLevel } from '@/utils/marketOverview'
 
-interface RiskAsset {
-  name: string
-  category: string
-  lastDate: string
-  currentVol: number | null
-  percentile: number | null
-  medianVol: number | null
-  threshold: number | null
-  drawdown: number | null
-  volSeries: Point[]
-}
-
-type RiskLevel = 'watch' | 'elevated' | 'high'
-
-interface RiskEventPoint {
-  date: string
-  value: number
-  ratio: number
-}
-
-interface RiskEvent {
-  id: string
-  asset: string
-  category: string
-  level: RiskLevel
-  startDate: string
-  endDate: string
-  days: number
-  peakDate: string
-  peakValue: number
-  threshold: number
-  points: RiskEventPoint[]
-}
-
-const RISK_ASSETS = [
-  '沪深300',
-  '中证500',
-  '创业板指',
-  '恒生指数',
-  '标普500',
-  '纳斯达克100',
-  'COMEX黄金期货',
-  'WTI原油',
-  '美元指数DXY',
-  '比特币BTC',
-]
-
-const assets = ref<RiskAsset[]>([])
 const selectedName = ref('沪深300')
-const loading = ref(true)
-const errorMessage = ref('')
 const focusDate = ref('')
 const expandedIds = ref<string[]>([])
 const showAll = ref(false)
 
-let controller: AbortController | null = null
-
-function percentileOf(value: number, sample: number[]): number | null {
-  if (sample.length < 20) {
-    return null
+onMounted(async () => {
+  await loadAll()
+  if (!assets.value.some((item) => item.name === selectedName.value) && assets.value.length) {
+    selectedName.value = assets.value[0].name
   }
-  const below = sample.filter((item) => item <= value).length
-  return (below / sample.length) * 100
-}
-
-function buildAsset(series: MarketSeries): RiskAsset {
-  const points = validPoints(series.points)
-  const volSeries = rollingVolatility(points, 20)
-  const volValues = volSeries.map((item) => item[1])
-  const currentVol = volValues.length
-    ? volValues[volValues.length - 1]
-    : annualizedVolatility(points.slice(-21))
-  const sorted = [...volValues].sort((a, b) => a - b)
-  const medianVol = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null
-  const threshold = sorted.length ? sorted[Math.floor(sorted.length * 0.9)] : null
-  const drawdown = maxDrawdown(points.slice(-250))
-  return {
-    name: series.name,
-    category: series.category,
-    lastDate: series.end_date,
-    currentVol,
-    percentile: currentVol === null ? null : percentileOf(currentVol, volValues),
-    medianVol,
-    threshold,
-    drawdown: drawdown?.value ?? null,
-    volSeries,
-  }
-}
-
-async function loadAll(): Promise<void> {
-  controller?.abort()
-  controller = new AbortController()
-  const signal = controller.signal
-  loading.value = true
-  errorMessage.value = ''
-
-  try {
-    const seriesList = await Promise.all(
-      RISK_ASSETS.map((name) => getMarketSeries(name, signal).catch(() => null)),
-    )
-    const built = seriesList
-      .filter((item): item is MarketSeries => item !== null)
-      .map(buildAsset)
-      .filter((item) => item.currentVol !== null && item.volSeries.length > 40)
-
-    if (!built.length) {
-      throw new Error('历史行情序列不足，暂无法计算滚动波动率')
-    }
-    assets.value = built
-    if (!built.some((item) => item.name === selectedName.value)) {
-      selectedName.value = built[0].name
-    }
-    loading.value = false
-  } catch (error) {
-    if (isAbortError(error)) {
-      return
-    }
-    loading.value = false
-    errorMessage.value = error instanceof Error ? error.message : '风险监测数据加载失败'
-  }
-}
-
-onMounted(loadAll)
-
-onBeforeUnmount(() => {
-  controller?.abort()
 })
 
 const selected = computed(
@@ -153,105 +36,6 @@ function selectAsset(name: string): void {
   selectedName.value = name
   focusDate.value = ''
 }
-
-function levelOfRatio(ratio: number): RiskLevel {
-  if (ratio >= 1.35) {
-    return 'high'
-  }
-  if (ratio >= 1.15) {
-    return 'elevated'
-  }
-  return 'watch'
-}
-
-/**
- * 严重度序：数值越小越严重。
- * 排序语义统一来源，避免 list.sort 临时翻转带来的歧义。
- */
-const LEVEL_SEVERITY: Record<RiskLevel, number> = {
-  high: 0,
-  elevated: 1,
-  watch: 2,
-}
-
-const LEVEL_LABEL: Record<RiskLevel, string> = {
-  watch: '值得关注',
-  elevated: '中高风险',
-  high: '高风险',
-}
-
-/**
- * 将同一资产连续交易日突破同一阈值的异常合并为一个持续事件。
- * 事件只统计最近 260 个交易日结束的异常，展开后显示每日实际值与阈值倍数。
- */
-const events = computed<RiskEvent[]>(() => {
-  const list: RiskEvent[] = []
-  for (const asset of assets.value) {
-    const threshold = asset.threshold
-    if (!threshold || threshold <= 0) {
-      continue
-    }
-    const series = asset.volSeries
-    const cutoff = series.length - 260
-
-    const flush = (start: number, end: number): void => {
-      if (start < 0 || end < 0 || end < cutoff) {
-        return
-      }
-      const points = series.slice(start, end + 1).map(([date, value]) => ({
-        date,
-        value,
-        ratio: value / threshold,
-      }))
-      const peak = points.reduce(
-        (best, point) => (point.ratio > best.ratio ? point : best),
-        points[0],
-      )
-      list.push({
-        id: `${asset.name}-${series[start][0]}-${series[end][0]}`,
-        asset: asset.name,
-        category: asset.category,
-        level: levelOfRatio(peak.ratio),
-        startDate: series[start][0],
-        endDate: series[end][0],
-        days: end - start + 1,
-        peakDate: peak.date,
-        peakValue: peak.value,
-        threshold,
-        points,
-      })
-    }
-
-    let runStart = -1
-    for (let index = 0; index < series.length; index += 1) {
-      const breach = series[index][1] >= threshold
-      if (breach && runStart < 0) {
-        runStart = index
-      }
-      if (!breach && runStart >= 0) {
-        flush(runStart, index - 1)
-        runStart = -1
-      }
-    }
-    if (runStart >= 0) {
-      flush(runStart, series.length - 1)
-    }
-  }
-  return list.sort((left, right) => {
-    // 第一键：严重度级别（越严重越靠前）
-    const levelOrder = LEVEL_SEVERITY[left.level] - LEVEL_SEVERITY[right.level]
-    if (levelOrder !== 0) {
-      return levelOrder
-    }
-    // 第二键：同级内，峰值突破阈值的倍数越大越靠前
-    const ratioDiff = right.peakValue / right.threshold - left.peakValue / left.threshold
-    if (Math.abs(ratioDiff) > 1e-9) {
-      return ratioDiff
-    }
-    // 第三键：同级同峰值倍数时，近的在前面
-    return left.endDate < right.endDate ? 1 : -1
-  })
-})
 
 function isExpanded(id: string): boolean {
   return expandedIds.value.includes(id)

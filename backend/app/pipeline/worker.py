@@ -71,12 +71,15 @@ class PipelineWorker:
         core_assets: tuple[str, ...] | list[str] | None = None,
         poll_seconds: float = 0.5,
         max_attempts: int = 3,
+        live_interval_seconds: float = 60.0,
     ) -> None:
         self._store = store
         self._market_db_path = Path(market_db_path)
         self._core_assets = tuple(core_assets or DEFAULT_CORE_ASSETS)
         self._poll_seconds = max(0.05, float(poll_seconds))
         self._max_attempts = max(1, int(max_attempts))
+        # 0 表示关闭「实时评估」，仅保留任务队列（批量回放）
+        self._live_interval = max(0.0, float(live_interval_seconds))
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._name = f"pid-{os.getpid()}"
@@ -88,7 +91,12 @@ class PipelineWorker:
         self._stop.clear()
         self._thread = threading.Thread(target=self._loop, name="pipeline-worker", daemon=True)
         self._thread.start()
-        logger.info("流水线 worker 已启动（%s，轮询 %.2fs）", self._name, self._poll_seconds)
+        logger.info(
+            "流水线 worker 已启动（%s，轮询 %.2fs，实时评估间隔 %.0fs）",
+            self._name,
+            self._poll_seconds,
+            self._live_interval,
+        )
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop.set()
@@ -101,14 +109,26 @@ class PipelineWorker:
         return bool(self._thread and self._thread.is_alive())
 
     def _loop(self) -> None:
+        next_live = 0.0
         while not self._stop.is_set():
             try:
                 processed = self._drain()
             except Exception:
                 logger.exception("流水线 worker 轮询异常，%.1fs 后重试", self._poll_seconds)
                 processed = 0
-            if processed == 0:
-                self._stop.wait(self._poll_seconds)
+            if self._live_interval > 0 and time.monotonic() >= next_live:
+                try:
+                    self.run_live_once()
+                except PipelineDataError as exc:
+                    logger.warning("实时评估跳过：%s", exc)
+                except Exception:
+                    logger.exception("实时评估失败，%.0fs 后重试", self._live_interval)
+                next_live = time.monotonic() + self._live_interval
+            timeout = self._poll_seconds if processed == 0 else 0.0
+            if self._live_interval > 0:
+                timeout = max(0.0, min(timeout or self._poll_seconds, next_live - time.monotonic()))
+            if timeout > 0:
+                self._stop.wait(timeout)
 
     def _drain(self) -> int:
         processed = 0
@@ -119,6 +139,97 @@ class PipelineWorker:
             self.run_task(task)
             processed += 1
         return processed
+
+    # ------------------------------------------------------------------ 实时评估
+    def run_live_once(self) -> dict[str, Any] | None:
+        """评估最新一根 bar 并落库；行情未变化时返回 None，避免重复写库。"""
+        started = time.perf_counter()
+        loaded = load_asset_bars(
+            self._market_db_path, self._core_assets, limit=HISTORY_WARMUP_BARS + 5
+        )
+        dates = union_dates(loaded)
+        as_of = dates[-1]
+        prices = {name: prices_until(item, as_of) for name, item in loaded.items()}
+        signature = as_of + ":" + ",".join(
+            f"{name}={values[-1]:.6f}" for name, values in sorted(prices.items()) if values
+        )
+        existing = self._store.latest_state()
+        if existing is not None and existing.get("details", {}).get("signature") == signature:
+            logger.debug("实时评估跳过：最新行情未变化（%s）", as_of)
+            return None
+
+        features_by_asset = {
+            name: compute_asset_features(values)
+            for name, values in prices.items()
+            if len(values) >= 21
+        }
+        state_by_asset: dict[str, dict[str, Any]] = {}
+        alerts: list[dict[str, Any]] = []
+        for name, features in features_by_asset.items():
+            state = regime.asset_state(features)
+            if state is None:
+                continue
+            state_by_asset[name] = {**state, "features": features}
+            alerts.extend(evaluate_asset_alerts(name, features, as_of, len(dates) - 1, {}))
+        breadth = market_breadth(prices)
+        market = regime.aggregate_market(state_by_asset, self._core_assets, breadth_20=breadth)
+        current_label = str(market["label"])
+        previous = self._store.last_stable_state_before(as_of)
+        if current_label != "mixed":
+            shift = evaluate_state_shift(
+                previous["label"] if previous else None,
+                current_label,
+                as_of,
+                len(dates) - 1,
+                {},
+            )
+            if shift is not None:
+                alerts.append(shift)
+
+        inserted = self._store.save_bar(
+            {
+                "trade_date": as_of,
+                "label": market["label"],
+                "trend": market["trend"],
+                "vol_bucket": market["vol_bucket"],
+                "confidence": market["confidence"],
+                "breadth_20": market["breadth_20"],
+                "details": {
+                    "label_text": market["label_text"],
+                    "votes": market["votes"],
+                    "consensus": market["consensus"],
+                    "required": market["required"],
+                    "core_count": market["core_count"],
+                    "core_assets": list(self._core_assets),
+                    "assets": state_by_asset,
+                    "signature": signature,
+                },
+                "computed_at": utc_now(),
+                "task_id": None,
+            },
+            alerts,
+        )
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        # 只有签名变化（新 bar / 数据更新）才会走到这里，因此每条日志都代表一次真实计算
+        logger.info(
+            "实时评估：%s %s（置信度 %.2f），触发预警 %d 条 / 新增 %d 条，耗时 %.1f ms",
+            as_of,
+            current_label,
+            float(market["confidence"]),
+            len(alerts),
+            inserted,
+            duration_ms,
+        )
+        return {
+            "trade_date": as_of,
+            "label": current_label,
+            "confidence": market["confidence"],
+            "breadth_20": market["breadth_20"],
+            "assets": len(state_by_asset),
+            "alerts_triggered": len(alerts),
+            "alerts_inserted": inserted,
+            "duration_ms": duration_ms,
+        }
 
     # ------------------------------------------------------------------ 任务
     def run_task(self, task: dict[str, Any]) -> dict[str, Any] | None:

@@ -1,6 +1,7 @@
 """流水线端到端测试：演示行情 → 回放任务 → 状态/预警落库。"""
 from __future__ import annotations
 
+import sqlite3
 import time
 
 import pytest
@@ -23,7 +24,9 @@ def _setup(tmp_path) -> tuple[object, PipelineStore, PipelineWorker]:
     seed_demo_data(market_db, days=400)
     store = PipelineStore(tmp_path / "state.db")
     store.init_schema()
-    worker = PipelineWorker(store, market_db, core_assets=DEMO_ASSETS, poll_seconds=0.05)
+    worker = PipelineWorker(
+        store, market_db, core_assets=DEMO_ASSETS, poll_seconds=0.05, live_interval_seconds=0
+    )
     return market_db, store, worker
 
 
@@ -131,6 +134,41 @@ def test_replay_fails_without_data(tmp_path):
     assert failed is not None
     assert failed["status"] == TASK_FAILED
     assert "均无数据" in str(failed["error"])
+
+
+def test_live_evaluation_writes_latest_state(tmp_path):
+    market_db, store, _ = _setup(tmp_path)
+    worker = PipelineWorker(store, market_db, core_assets=DEMO_ASSETS, live_interval_seconds=30)
+
+    first = worker.run_live_once()
+    assert first is not None
+    assert first["assets"] == len(DEMO_ASSETS)
+    assert first["alerts_inserted"] == first["alerts_triggered"]
+    assert first["alerts_inserted"] > 0
+    latest = store.latest_state()
+    assert latest is not None
+    assert latest["trade_date"] == first["trade_date"]
+    assert latest["details"]["signature"]
+    assert latest["task_id"] is None
+    alert_count = store.count_alerts()
+
+    # 行情未变化：跳过，不重复写库
+    assert worker.run_live_once() is None
+    assert store.count_alerts() == alert_count
+
+    # 行情变化后重新评估（模拟新数据到达）
+    connection = sqlite3.connect(market_db)
+    try:
+        connection.execute(
+            "UPDATE market_series SET value = value * 1.02 WHERE asset_name = ? AND trade_date = ?",
+            (DEMO_ASSETS[0], first["trade_date"]),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    again = worker.run_live_once()
+    assert again is not None
+    assert again["trade_date"] == first["trade_date"]
 
 
 def test_background_worker_consumes_queue(tmp_path):

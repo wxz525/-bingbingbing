@@ -42,6 +42,10 @@ from app.twitter_service import TwitterService
 from app.wechat_repository import WechatRepository
 from app.wechat_service import WechatService
 
+# uvicorn 只配置自己的 logger（propagate=False），业务 logger 的 INFO 会被丢弃；
+# 这里给 root 挂一个 handler，保证 features/regime/alerts/worker 各环节日志可见。
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+
 logger = logging.getLogger(__name__)
 
 API_DESCRIPTION = """
@@ -59,8 +63,8 @@ API_DESCRIPTION = """
 **实时行情**：`ws://<host>/api/v1/ws/market`，支持订阅、心跳与异动预警，
 协议见项目 README 的「WebSocket 实时行情」。
 
-**市场状态与预警**：`/api/v1/pipeline/*` 提交回放任务、查询市场状态快照与预警事件，
-状态与预警由后台 worker 从行情库计算后落库，并通过上面的 WebSocket 以 `pipeline` 帧推送。
+**市场状态与预警**：后台 worker 默认每 60 s 自动评估最新一根 bar，识别市场状态并生成预警后落库，
+同时通过上面的 WebSocket 以 `pipeline` 帧推送；`/api/v1/pipeline/*` 提供快照、预警列表与批量回放。
 
 **错误结构**：所有 4xx/5xx 返回 `{code, message, field_errors}`，`code` 为稳定错误码。
 """
@@ -172,6 +176,7 @@ def create_app() -> FastAPI:
             core_assets=getattr(settings, "pipeline_core_asset_list", None),
             poll_seconds=float(getattr(settings, "pipeline_worker_poll_seconds", 0.5)),
             max_attempts=int(getattr(settings, "pipeline_max_attempts", 3)),
+            live_interval_seconds=float(getattr(settings, "pipeline_live_interval_seconds", 60.0)),
         )
         pipeline_worker.start()
         application.state.pipeline_worker = pipeline_worker

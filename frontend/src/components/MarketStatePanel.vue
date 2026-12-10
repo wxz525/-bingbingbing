@@ -2,15 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 
 import { ApiRequestError } from '@/api/http'
-import {
-  fetchAlerts,
-  fetchLatestState,
-  purgeDemoData,
-  seedDemoData,
-  submitReplay,
-  waitForTask,
-} from '@/api/pipeline'
-import type { PipelineAlert, PipelineState, PipelineTask } from '@/types/pipeline'
+import { fetchAlerts, fetchLatestState } from '@/api/pipeline'
+import type { PipelineAlert, PipelineState } from '@/types/pipeline'
 
 const props = withDefaults(
   defineProps<{
@@ -22,11 +15,8 @@ const props = withDefaults(
 
 const state = ref<PipelineState | null>(null)
 const alerts = ref<PipelineAlert[]>([])
-const lastTask = ref<PipelineTask | null>(null)
 const loading = ref(false)
-const busy = ref<'' | 'replay' | 'demo' | 'cleanup'>('')
 const error = ref('')
-const message = ref('')
 
 const labelText = computed(() => state.value?.details.label_text ?? state.value?.label ?? '')
 const confidenceText = computed(() =>
@@ -54,15 +44,9 @@ const RULE_LABELS: Record<string, string> = {
   STATE_SHIFT: '状态切换',
 }
 
-const perfText = computed(() => {
-  const result = lastTask.value?.result
-  if (!result || !result.per_bar_ms) {
-    return ''
-  }
-  const timing = result.per_bar_ms
-  return `任务 #${lastTask.value?.id}：${result.bars_processed ?? 0} 根 bar，端到端 ${Math.round(
-    result.duration_ms ?? 0,
-  )} ms，单 bar p50 ${timing.p50} ms / p95 ${timing.p95} ms，新增预警 ${result.alerts_created ?? 0} 条`
+const computedAtText = computed(() => {
+  const value = state.value?.computed_at
+  return value ? value.slice(0, 16).replace('T', ' ') : '--'
 })
 
 function percent(value: number | null | undefined, digits = 2): string {
@@ -95,46 +79,6 @@ async function load(): Promise<void> {
   }
 }
 
-async function runReplay(mode: 'replay' | 'demo'): Promise<void> {
-  if (busy.value) return
-  busy.value = mode
-  error.value = ''
-  message.value = mode === 'demo' ? '写入演示行情…' : '提交回放任务…'
-  try {
-    let assets: string[] | undefined
-    if (mode === 'demo') {
-      const seeded = await seedDemoData()
-      assets = seeded.assets
-      message.value = `已写入 ${seeded.rows} 行演示行情（${seeded.start_date} ~ ${seeded.end_date}），等待任务处理…`
-    }
-    const task = await submitReplay(120, assets, assets)
-    message.value = `任务 #${task.id} 已入队（${task.status}）…`
-    const finished = await waitForTask(task.id)
-    lastTask.value = finished
-    await load()
-    message.value = perfText.value
-  } catch (err) {
-    error.value = err instanceof ApiRequestError ? err.message : '任务执行失败'
-    message.value = ''
-  } finally {
-    busy.value = ''
-  }
-}
-
-async function cleanupDemo(): Promise<void> {
-  if (busy.value) return
-  busy.value = 'cleanup'
-  error.value = ''
-  try {
-    const summary = await purgeDemoData()
-    message.value = `已清理演示资产 ${summary.assets} 个 / ${summary.rows} 行`
-  } catch (err) {
-    error.value = err instanceof ApiRequestError ? err.message : '清理演示数据失败'
-  } finally {
-    busy.value = ''
-  }
-}
-
 watch(
   () => props.liveState,
   (value) => {
@@ -157,35 +101,16 @@ onMounted(load)
       <div>
         <h2 class="state-panel__title">市场状态识别</h2>
         <p class="state-panel__hint">
-          后台 worker 按交易日计算 20 日趋势与波动率分位，核心资产投票得到状态标签；预警由价格异动、
-          波动率抬升、深度回撤与状态切换四类规则生成，均落库后通过 REST / WebSocket 推送。
+          后台定时检查最新行情，按 20 日趋势与波动率分位识别状态，并由价格异动、波动率抬升、
+          深度回撤、状态切换四类规则实时生成预警；结果落库后通过 REST / WebSocket 推送。
         </p>
-      </div>
-      <div class="state-panel__actions">
-        <button
-          type="button"
-          class="state-panel__button"
-          :disabled="busy !== ''"
-          @click="runReplay('replay')"
-        >
-          {{ busy === 'replay' ? '回放中…' : '回放最近 120 日' }}
-        </button>
-        <button
-          type="button"
-          class="state-panel__button state-panel__button--ghost"
-          :disabled="busy !== ''"
-          @click="runReplay('demo')"
-        >
-          {{ busy === 'demo' ? '处理中…' : '演示数据回放' }}
-        </button>
       </div>
     </header>
 
-    <p v-if="message" class="state-panel__message">{{ message }}</p>
     <p v-if="error" class="state-panel__error">{{ error }}</p>
     <p v-if="loading && !state" class="state-panel__empty">加载市场状态…</p>
     <p v-else-if="!state" class="state-panel__empty">
-      暂无状态快照。点击「回放最近 120 日」从真实行情计算，或先写入演示行情再回放。
+      等待后台首次评估最新行情，通常一个评估周期内即可看到状态与预警。
     </p>
 
     <template v-else>
@@ -276,16 +201,8 @@ onMounted(load)
       </div>
 
       <footer class="state-panel__footer">
-        <span v-if="perfText">{{ perfText }}</span>
-        <span v-else>状态与预警已落库，WebSocket 每次推送会附带最新状态帧。</span>
-        <button
-          type="button"
-          class="state-panel__link"
-          :disabled="busy !== ''"
-          @click="cleanupDemo"
-        >
-          清理演示数据
-        </button>
+        <span>数据截至 {{ state.trade_date }} · 状态计算于 {{ computedAtText }}</span>
+        <span>新预警经 WebSocket 实时推送</span>
       </footer>
     </template>
   </section>
@@ -322,41 +239,9 @@ onMounted(load)
   color: var(--text-muted);
 }
 
-.state-panel__actions {
-  display: flex;
-  gap: 8px;
-}
-
-.state-panel__button {
-  padding: 8px 14px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-control);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.state-panel__button--ghost {
-  border-color: var(--border-strong);
-  background: var(--bg-panel);
-  color: var(--text-secondary);
-}
-
-.state-panel__button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.state-panel__message,
 .state-panel__error {
   margin: 12px 0 0;
   font-size: var(--fs-aux);
-  color: var(--text-muted);
-}
-
-.state-panel__error {
   color: var(--danger);
 }
 
@@ -549,19 +434,5 @@ onMounted(load)
   border-top: 1px solid var(--border);
   font-size: var(--fs-aux);
   color: var(--text-muted);
-}
-
-.state-panel__link {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--fs-aux);
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.state-panel__link:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 </style>

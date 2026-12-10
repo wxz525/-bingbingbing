@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     pipeline_enabled: bool = True
     pipeline_worker_poll_seconds: float = Field(default=0.5, ge=0.05, le=60)
     pipeline_max_attempts: int = Field(default=3, ge=1, le=10)
+    # 实时评估间隔（秒）：定期检查最新一根 bar 并生成/推送预警；0 表示关闭实时评估
+    pipeline_live_interval_seconds: float = Field(default=60.0, ge=0, le=3600)
     # 参与市场状态投票的核心资产（逗号分隔），默认 6 个权益指数 + 4 个跨资产风险标的
     pipeline_core_assets: str = (
         "沪深300,中证500,创业板指,恒生指数,标普500,纳斯达克100,"

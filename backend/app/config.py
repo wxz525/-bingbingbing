@@ -43,8 +43,10 @@ class Settings(BaseSettings):
     # 默认关闭，保证本地与容器首次启动即可访问；开启后除 /health、/docs 与登录接口外均需 Bearer Token。
     auth_enabled: bool = False
     # 格式：用户名:密码:角色1|角色2,...（密码不可包含 ":" 或 ","）
-    auth_users: str = "admin:admin123:admin,analyst:analyst123:analyst,viewer:viewer123:viewer"
-    jwt_secret: str = "dev-only-insecure-secret-change-me"
+    # 不在代码中提供任何默认账号，必须由环境变量 AUTH_USERS 注入
+    auth_users: str = ""
+    # 不在代码中提供默认签名密钥，必须由环境变量 JWT_SECRET 注入
+    jwt_secret: str = ""
     jwt_algorithm: str = "HS256"
     jwt_issuer: str = "fund-archive-api"
     access_token_expire_minutes: int = Field(default=120, ge=1, le=10080)

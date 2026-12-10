@@ -112,13 +112,13 @@ def create_app() -> FastAPI:
     application.state.settings = settings
     application.state.started_at = time.monotonic()
     application.state.ws_clients = 0
-    application.state.auth_users = parse_users(
-        getattr(settings, "auth_users", "") or "admin:admin123:admin"
-    )
-    if bool(getattr(settings, "auth_enabled", False)) and getattr(
-        settings, "jwt_secret", ""
-    ) == "dev-only-insecure-secret-change-me":
-        logger.warning("认证已开启但仍在使用默认 JWT_SECRET，请在 .env 中更换为随机密钥")
+    raw_auth_users = str(getattr(settings, "auth_users", "") or "")
+    application.state.auth_users = parse_users(raw_auth_users) if raw_auth_users.strip() else {}
+    if bool(getattr(settings, "auth_enabled", False)):
+        if not application.state.auth_users:
+            logger.warning("认证已开启但 AUTH_USERS 未配置，所有登录请求都会失败")
+        if not str(getattr(settings, "jwt_secret", "")).strip():
+            logger.warning("认证已开启但 JWT_SECRET 未配置，请在 .env 中设置随机密钥")
 
     market_service = MarketService(market_repository)
     application.state.market_service = market_service

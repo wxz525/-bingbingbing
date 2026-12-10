@@ -39,7 +39,7 @@
 
 ```bash
 cd -bingbingbing
-cp .env.example .env      # 必须：至少修改 MYSQL_PASSWORD / CLICKHOUSE_PASSWORD / MINIO_SECRET_KEY
+cp .env.example .env      # 必须：至少修改 MYSQL_PASSWORD / CLICKHOUSE_PASSWORD / MINIO_SECRET_KEY / JWT_SECRET
 docker compose up -d --build
 docker compose ps
 ```
@@ -192,10 +192,11 @@ ACCESS_TOKEN_EXPIRE_MINUTES=120
 
 口令在进程启动时用 PBKDF2-SHA256（12 万次迭代 + 随机盐）推导为哈希驻留内存，仓库与镜像内不保存明文。
 令牌为 HS256 JWT（`iss=fund-archive-api`），过期返回 `TOKEN_EXPIRED`，伪造返回 `INVALID_TOKEN`。
+代码与 `.env.example` 中**没有任何默认账号或默认签名密钥**，认证开启前必须自行配置 `AUTH_USERS` 与 `JWT_SECRET`；两者缺失时登录接口全部返回 401，并在启动日志给出告警。
 
 ```powershell
-# 1. 登录
-$body = @{ username = "analyst"; password = "analyst123" } | ConvertTo-Json
+# 1. 登录（用户名/密码为你在 AUTH_USERS 中配置的值）
+$body = @{ username = "analyst"; password = "<你的密码>" } | ConvertTo-Json
 $token = (Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/v1/auth/token `
           -ContentType "application/json" -Body $body).access_token
 
@@ -203,6 +204,13 @@ $token = (Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/v1/auth/
 Invoke-RestMethod -Uri http://localhost:8080/api/v1/twitter/posts `
   -Headers @{ Authorization = "Bearer $token" }
 ```
+
+### 密钥与敏感信息
+
+- 真实凭据只放两处：根目录 `.env`（容器）与 `backend/.env`（本地开发），两者均被 `.gitignore` 忽略，且 `backend/.dockerignore` 保证 `.env` 不进入镜像。
+- 记录与轮换登记统一放在 `local-secrets/`：`credentials.example.md` 可提交（仅变量名与用途），`credentials.md` 保存实际值且被忽略。
+- 仓库及全部历史提交中未发现明文密钥；若后续有密钥被写入提交、日志或截图，应视为泄露并立即轮换。
+- `.gitignore` 已覆盖 `.env*`、`*.pem`、`*.key`、`*.p12`、`*.pfx`、`*.jks`、`*.db`、`*.sqlite*`、`*.log`、`secrets/`、`local-secrets/credentials.md`。
 
 角色权限矩阵（认证开启时；未登录一律 401）：
 

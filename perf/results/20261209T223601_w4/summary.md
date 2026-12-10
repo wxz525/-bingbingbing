@@ -62,4 +62,4 @@
 python perf/run_all.py
 ```
 
-原始数据：`C:/Users/36915/Desktop/github仓库/-bingbingbing/perf/results/20261209T223601_w4`
+原始数据：`perf/results/20261209T223601_w4`

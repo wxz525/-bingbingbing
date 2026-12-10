@@ -1,0 +1,4 @@
+# 本目录用于本地保存真实密钥与凭据记录，默认全部不进入 Git
+*
+!.gitignore
+!credentials.example.md

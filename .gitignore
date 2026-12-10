@@ -28,4 +28,35 @@ logs/
 outputs/
 .cache/
 cachetest/
+backend/.cache/
+backend/cachetest/
 vite.config.ts.timestamp-*.mjs
+dist/
+dist-build-tmp/
+
+# ===== 数据库文件 / 本地索引（二进制，容易被误提交）=====
+*.db
+*.db-journal
+*.db-wal
+*.sqlite
+*.sqlite3
+*.mdb
+
+# ===== 密钥与证书（禁止提交）=====
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.keystore
+id_rsa*
+secrets/
+local-secrets/credentials.md
+
+# ===== 其他敏感产物 =====
+*.log
+*.har
+.env.*
+!.env.example
+!local-secrets/credentials.example.md

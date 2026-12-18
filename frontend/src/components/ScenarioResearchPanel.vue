@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
-import { getMarketSeries } from '@/api/market'
 import CorrelationMatrixPanel from '@/components/CorrelationMatrixPanel.vue'
-import type { MarketSeries } from '@/types/market'
-import { isAbortError } from '@/utils/format'
-import { validPoints, type Point } from '@/utils/marketOverview'
+import { type Point } from '@/utils/marketOverview'
 import {
   SCENARIO_KEYS,
   SCENARIO_META,
@@ -19,17 +16,7 @@ import {
 
 type RangeKey = '1y' | '3y' | 'all'
 
-const BASE_OPTIONS = ['沪深300', '中证500', '创业板指', '恒生指数', '标普500', '纳斯达克100']
-const PERFORMANCE_ASSETS = [
-  '沪深300',
-  '中证500',
-  '创业板指',
-  '恒生指数',
-  '标普500',
-  '纳斯达克100',
-  'COMEX黄金期货',
-  '比特币BTC',
-]
+const props = defineProps<{ assets: string[]; series: Record<string, Point[]> }>()
 
 const RANGES: { key: RangeKey; label: string; days: number | null }[] = [
   { key: '1y', label: '近1年', days: 366 },
@@ -37,15 +24,13 @@ const RANGES: { key: RangeKey; label: string; days: number | null }[] = [
   { key: 'all', label: '全部', days: null },
 ]
 
-const baseName = ref('沪深300')
+const baseName = ref(props.assets[0])
+watch(() => props.assets, names => {
+  if (!names.includes(baseName.value)) baseName.value = names[0]
+  resetHover()
+})
 const range = ref<RangeKey>('3y')
 const selected = ref<ScenarioKey>('up-low')
-
-const seriesMap = ref<Record<string, Point[]>>({})
-const loading = ref(true)
-const errorMessage = ref('')
-
-let controller: AbortController | null = null
 
 function sliceByDays(points: Point[], days: number): Point[] {
   if (!points.length) {
@@ -57,51 +42,13 @@ function sliceByDays(points: Point[], days: number): Point[] {
   return index <= 0 ? points : points.slice(index)
 }
 
-async function load(): Promise<void> {
-  controller?.abort()
-  controller = new AbortController()
-  const signal = controller.signal
-  loading.value = true
-  errorMessage.value = ''
-
-  try {
-    const names = [...new Set([...BASE_OPTIONS, ...PERFORMANCE_ASSETS])]
-    const responses = await Promise.all(
-      names.map((name) => getMarketSeries(name, signal).catch(() => null)),
-    )
-    const map: Record<string, Point[]> = {}
-    responses.forEach((item: MarketSeries | null, index) => {
-      if (item) {
-        map[names[index]] = validPoints(item.points)
-      }
-    })
-    if (!map[baseName.value]?.length) {
-      throw new Error('基准市场历史行情暂不可用')
-    }
-    seriesMap.value = map
-    loading.value = false
-  } catch (error) {
-    if (isAbortError(error)) {
-      return
-    }
-    loading.value = false
-    errorMessage.value = error instanceof Error ? error.message : '市场情境数据加载失败'
-  }
-}
-
-onMounted(load)
-
-onBeforeUnmount(() => {
-  controller?.abort()
-})
-
 const rangeOption = computed(
   () => RANGES.find((item) => item.key === range.value) ?? RANGES[1],
 )
 
 /** 用于建立阈值的计算区间：至少保留近三年历史，避免短区间样本不足 */
 const historyPoints = computed(() => {
-  const points = seriesMap.value[baseName.value] ?? []
+  const points = props.series[baseName.value] ?? []
   return range.value === 'all' ? points : sliceByDays(points, 1096)
 })
 
@@ -144,8 +91,8 @@ const rangeText = computed(() => {
 })
 
 const performance = computed(() => {
-  const list = PERFORMANCE_ASSETS.map((name) =>
-    scenarioPerformance(name, seriesMap.value[name], visible.value, selected.value),
+  const list = props.assets.map((name) =>
+    scenarioPerformance(name, props.series[name], visible.value, selected.value),
   )
   return [...list].sort((left, right) => {
     if (left.sufficient !== right.sufficient) {
@@ -316,16 +263,13 @@ function resetHover(): void {
       <span class="scenario-research__badge">规则型 · 非模型预测</span>
     </header>
 
-    <div v-if="errorMessage" class="scenario-research__error">
-      <p>{{ errorMessage }}</p>
-      <button type="button" class="link-button" @click="load">重新加载</button>
-    </div>
+
 
     <div class="scenario-toolbar">
       <div class="scenario-toolbar__field">
         <span class="scenario-toolbar__label">基准市场</span>
         <el-select v-model="baseName" class="scenario-toolbar__select" @change="resetHover">
-          <el-option v-for="name in BASE_OPTIONS" :key="name" :label="name" :value="name" />
+          <el-option v-for="name in assets" :key="name" :label="name" :value="name" />
         </el-select>
       </div>
       <div class="scenario-toolbar__field">
@@ -348,8 +292,7 @@ function resetHover(): void {
       </span>
     </div>
 
-    <div v-if="loading" class="scenario-research__empty">历史行情加载中</div>
-    <div v-else-if="!visible.length" class="scenario-research__empty">
+    <div v-if="!visible.length" class="scenario-research__empty">
       所选区间内的历史样本不足，暂无法生成情境标签
     </div>
     <template v-else>
@@ -557,6 +500,7 @@ function resetHover(): void {
           当前情境的有效样本少于 20 个交易日，暂不展示相关性矩阵
         </div>
         <CorrelationMatrixPanel
+          :series="series" :assets="assets"
           v-else
           :restrict-dates="scenarioDates"
           :scope-label="`${SCENARIO_META[selected].label} · ${scenarioDates.length} 天`"

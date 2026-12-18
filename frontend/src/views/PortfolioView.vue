@@ -1053,14 +1053,13 @@ const groups = computed(() => {
   <div class="portfolio">
     <header class="portfolio__head">
       <div>
-        <h1 class="portfolio__title">投资组合</h1>
         <p class="portfolio__subtitle">
           基于真实历史价格序列的假设性配置研究，不构成投资建议。
         </p>
       </div>
     </header>
 
-    <div class="portfolio__tabs" role="tablist" aria-label="投资组合二级栏目">
+    <div class="portfolio__tabs section-switch" role="tablist" aria-label="投资组合二级栏目">
       <button
         type="button"
         role="tab"
@@ -1069,8 +1068,8 @@ const groups = computed(() => {
         :aria-selected="tab === 'workspace'"
         @click="tab = 'workspace'"
       >
-        <span class="portfolio__tab-index">01</span>
         <span class="portfolio__tab-label">组合工作台</span>
+        <span class="switch-hint">配置资产与权重</span>
       </button>
       <button
         type="button"
@@ -1080,8 +1079,8 @@ const groups = computed(() => {
         :aria-selected="tab === 'comparison'"
         @click="tab = 'comparison'"
       >
-        <span class="portfolio__tab-index">02</span>
         <span class="portfolio__tab-label">方案对比</span>
+        <span class="switch-hint">比较已保存方案的表现</span>
       </button>
     </div>
 
@@ -1098,7 +1097,7 @@ const groups = computed(() => {
           <div class="plans__head">
             <div>
               <h2 class="plans__title">我的配置方案</h2>
-              <p class="plans__hint">方案仅保存在当前浏览器，点击卡片载入。</p>
+              <p class="plans__hint">方案仅保存在当前浏览器，点击方案载入。</p>
               <p v-if="storageNotice" class="plans__notice">{{ storageNotice }}</p>
             </div>
             <button type="button" class="plans__new" @click="startNewPlan">新建组合</button>

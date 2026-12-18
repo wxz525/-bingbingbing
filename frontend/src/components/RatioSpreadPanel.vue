@@ -11,7 +11,7 @@ import {
   formatIndicatorValue,
   formatSpreadValue,
   getIndicatorDefinition,
-  groupIndicatorDefinitions,
+  INDICATOR_GROUPS,
   INDICATOR_MAP,
   INDICATOR_DEFINITIONS,
   MIN_SAMPLE_SIZE,
@@ -73,9 +73,10 @@ let seriesController: AbortController | null = null
 let statsController: AbortController | null = null
 let sparklineController: AbortController | null = null
 
-const meta = computed(() => getIndicatorDefinition(props.activeKey))
+const details = computed(() => getIndicatorDefinition(props.activeKey))
+const meta = computed(() => items.value.find(item => item.key === props.activeKey) ?? null)
 const isSpread = computed(() => meta.value?.kind === 'spread')
-const supportsNormalized = computed(() => meta.value?.standardized ?? false)
+const supportsNormalized = computed(() => details.value?.standardized ?? false)
 const isNormalized = computed(() => supportsNormalized.value && mode.value === 'normalized')
 const statsDays = computed<number | null>(() => (props.days === null ? null : STATS_DAYS))
 const statsWindowLabel = computed(() => (props.days === null ? '全部历史' : '近 3 年'))
@@ -159,16 +160,13 @@ const filteredGroups = computed(() => {
   const wanted = items.value.filter(
     (item) => filter.value === 'all' || INDICATOR_MAP[item.key]?.group === filter.value,
   )
-  const keys = wanted.map((item) => item.key)
-  return groupIndicatorDefinitions(keys).map((entry) => ({
-    ...entry,
-    items: [...entry.items]
+  const groups = [...INDICATOR_GROUPS, { key: 'other', label: '其他指标', caption: '' }]
+  return groups.map(group => ({
+    group,
+    items: wanted.filter(item => (INDICATOR_MAP[item.key]?.group ?? 'other') === group.key)
       .sort((a, b) => (ORDER.get(a.key) ?? 99) - (ORDER.get(b.key) ?? 99))
-      .map((definition) => ({
-        definition,
-        summary: wanted.find((item) => item.key === definition.key) ?? null,
-      })),
-  }))
+      .map(summary => ({ definition: summary, summary })),
+  })).filter(entry => entry.items.length)
 })
 
 const statisticsNote = computed(() => {
@@ -339,7 +337,7 @@ async function loadItems(): Promise<void> {
 }
 
 function ensureActiveKey(): void {
-  const known = items.value.filter((item) => INDICATOR_MAP[item.key])
+  const known = items.value
   if (!known.length) {
     return
   }
@@ -575,16 +573,16 @@ onBeforeUnmount(() => {
           <div class="study-head__titles">
             <div class="study-head__name-row">
               <h3 class="study-head__name">{{ meta.name }}</h3>
-              <span class="study-head__english">{{ meta.english }}</span>
-              <span v-if="meta.caliberPending" class="badge badge--warn">数据口径待核验</span>
+              <span class="study-head__english">{{ details?.english }}</span>
+              <span v-if="details?.caliberPending" class="badge badge--warn">数据口径待核验</span>
             </div>
-            <p class="study-head__formula">
-              计算方式：{{ meta.formula }}
+            <p v-if="details" class="study-head__formula">
+              计算方式：{{ details.formula }}
               <span class="study-head__assets">
-                分子 {{ meta.numerator }} · 分母 {{ meta.denominator }}
+                分子 {{ details.numerator }} · 分母 {{ details.denominator }}
               </span>
             </p>
-            <p class="study-head__summary">{{ meta.summary }}</p>
+            <p class="study-head__summary">{{ details?.summary || meta.description }}</p>
           </div>
 
           <div class="study-head__controls">
@@ -781,7 +779,7 @@ onBeforeUnmount(() => {
             </template>
           </section>
 
-          <section class="insight">
+          <section v-if="details" class="insight">
             <button
               type="button"
               class="insight__toggle"
@@ -795,35 +793,35 @@ onBeforeUnmount(() => {
             <div v-if="insightOpen" class="insight__body">
               <div class="insight__item">
                 <h5>指标定义</h5>
-                <p>{{ meta.definition }}</p>
+                <p>{{ details.definition }}</p>
               </div>
               <div class="insight__item">
                 <h5>计算公式</h5>
-                <p>{{ meta.formula }}</p>
-                <p class="insight__sub">分子：{{ meta.numerator }} · 分母：{{ meta.denominator }}</p>
+                <p>{{ details.formula }}</p>
+                <p class="insight__sub">分子：{{ details.numerator }} · 分母：{{ details.denominator }}</p>
               </div>
               <div class="insight__item">
                 <h5>研究价值</h5>
-                <p>{{ meta.researchValue }}</p>
+                <p>{{ details.researchValue }}</p>
               </div>
               <div class="insight__item">
                 <h5>数值上升</h5>
-                <p>{{ meta.rising }}</p>
+                <p>{{ details.rising }}</p>
               </div>
               <div class="insight__item">
                 <h5>数值下降</h5>
-                <p>{{ meta.falling }}</p>
+                <p>{{ details.falling }}</p>
               </div>
               <div class="insight__item">
                 <h5>数据来源与计算口径</h5>
-                <p>{{ meta.caliber }}</p>
-                <p v-if="meta.caliberPending" class="insight__warn">
+                <p>{{ details.caliber }}</p>
+                <p v-if="details.caliberPending" class="insight__warn">
                   当前后端未提供明确的单位换算说明，本项目不修改原始数值，仅标注待核验。
                 </p>
               </div>
               <div class="insight__item insight__item--wide">
                 <h5>使用限制</h5>
-                <p>{{ meta.caveat }}</p>
+                <p>{{ details.caveat }}</p>
               </div>
             </div>
           </section>

@@ -762,7 +762,7 @@ onMounted(() => {
         <div class="market-stat">
           <span class="market-stat__label">数据区间</span>
           <span class="market-stat__value market-stat__value--small">
-            {{ selectedAsset?.start_date }} ~ {{ selectedAsset?.end_date }}
+            <span>{{ selectedAsset?.start_date }}</span> <wbr />至 <span>{{ selectedAsset?.end_date }}</span>
           </span>
           <span class="market-stat__hint">共 {{ selectedAsset?.row_count }} 条</span>
         </div>

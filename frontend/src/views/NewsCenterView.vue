@@ -582,30 +582,32 @@ onBeforeUnmount(() => {
 <template>
   <div class="news-center" data-testid="news-center-view">
     <header class="macro-head">
-      <div>
-        <h1 class="macro-head__title">宏观与事件</h1>
-      </div>
-      <div class="macro-head__note">
-        <span class="macro-head__note-title">数据说明</span>
-        <span>
-          当前仅展示资讯与情绪数据，未包含 CPI、PMI、政策利率等结构化宏观指标，
-          也没有经济日历、预测值与实际公布值对照。
-        </span>
-      </div>
+      <details class="data-note">
+        <summary>数据说明</summary>
+        <p>本页展示资讯与情绪数据，不含结构化宏观指标、经济日历或预测值与公布值对照。</p>
+      </details>
     </header>
 
-    <el-tabs v-model="activeSection" class="news-center__tabs">
-      <el-tab-pane label="资讯" name="news">
+    <nav class="section-switch" aria-label="宏观与事件子栏目">
+      <button type="button" :aria-pressed="activeSection === 'news'" @click="activeSection = 'news'">
+        <span>资讯</span><span class="switch-hint">按主题、类型和情绪筛选</span>
+      </button>
+      <button type="button" :aria-pressed="activeSection === 'sentiment'" @click="activeSection = 'sentiment'">
+        <span>主题与事件</span><span class="switch-hint">跟踪主题变化与相关事件</span>
+      </button>
+    </nav>
+    <div class="news-center__tabs">
+      <div v-show="activeSection === 'news'">
         <div class="news-layout">
           <div class="news-filters__sentiment">
-            <span class="news-filters__label">全部情绪</span>
+            <span class="news-filters__label">情绪</span>
             <div class="news-filters__chips news-filters__chips--vertical">
               <button
                 v-for="opt in SENTIMENT_OPTIONS"
                 :key="opt.value"
                 type="button"
                 class="news-chip"
-                :class="{ 'is-active': newsSentiments.includes(opt.value) }"
+                :aria-pressed="newsSentiments.includes(opt.value)" :class="{ 'is-active': newsSentiments.includes(opt.value) }"
                 @click="toggleNewsFilter('sentiments', opt.value)"
               >
                 {{ opt.label }}
@@ -618,45 +620,44 @@ onBeforeUnmount(() => {
                 :key="opt.value"
                 type="button"
                 class="news-chip"
-                :class="{ 'is-active': infoTypes.includes(opt.value) }"
+                :aria-pressed="infoTypes.includes(opt.value)" :class="{ 'is-active': infoTypes.includes(opt.value) }"
                 @click="toggleNewsFilter('infoTypes', opt.value)"
               >
                 {{ opt.label }}
               </button>
             </div>
+            <div class="news-filters__row news-filters__row--topics">
+              <span class="news-filters__label">主题</span>
+              <div class="news-filters__chips">
+                <button
+                  v-for="opt in TOPIC_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  class="news-chip"
+                  :aria-pressed="newsTopics.includes(opt.value)" :class="{ 'is-active': newsTopics.includes(opt.value) }"
+                  @click="toggleNewsFilter('topics', opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+            <div class="news-filters__row">
+              <span class="news-filters__label">层级</span>
+              <div class="news-filters__chips">
+                <button
+                  v-for="opt in LEVEL_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  class="news-chip"
+                  :aria-pressed="newsLevels.includes(opt.value)" :class="{ 'is-active': newsLevels.includes(opt.value) }"
+                  @click="toggleNewsFilter('levels', opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
           </div>
           <div class="news-layout__main">
-          <div class="news-filters__row news-filters__row--topics">
-            <span class="news-filters__label">全部主题</span>
-            <div class="news-filters__chips">
-              <button
-                v-for="opt in TOPIC_OPTIONS"
-                :key="opt.value"
-                type="button"
-                class="news-chip"
-                :class="{ 'is-active': newsTopics.includes(opt.value) }"
-                @click="toggleNewsFilter('topics', opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-          </div>
-          <div class="news-filters__row">
-            <span class="news-filters__label">全部层级</span>
-            <div class="news-filters__chips">
-              <button
-                v-for="opt in LEVEL_OPTIONS"
-                :key="opt.value"
-                type="button"
-                class="news-chip"
-                :class="{ 'is-active': newsLevels.includes(opt.value) }"
-                @click="toggleNewsFilter('levels', opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-          </div>
-
         <div class="news-toolbar">
           <el-input
             v-model="newsKeyword"
@@ -930,9 +931,9 @@ onBeforeUnmount(() => {
         </div>
           </div>
         </div>
-      </el-tab-pane>
+      </div>
 
-      <el-tab-pane label="主题与事件" name="sentiment">
+      <div v-show="activeSection === 'sentiment'">
         <div v-if="SHOW_SENTIMENT_CHART" class="news-toolbar">
           <el-select
             v-model="sentimentTopic"
@@ -1160,8 +1161,8 @@ onBeforeUnmount(() => {
             />
           </div>
         </section>
-      </el-tab-pane>
-    </el-tabs>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1171,9 +1172,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 
-.news-center__tabs :deep(.el-tabs__header) {
-  margin-bottom: 12px;
-}
+
 
 .news-center__alert {
   margin-bottom: 12px;

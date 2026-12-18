@@ -22,9 +22,16 @@ function toggleSeries(key: SeriesKey): void {
   visible.value[key] = !visible.value[key]
 }
 
+const trendColor = computed(() => {
+  const points = props.points
+  if (points.length < 2) return 'var(--text-primary)'
+  const change = points[points.length - 1][1] - points[0][1]
+  return change === 0 ? 'var(--text-primary)' : change > 0 ? 'var(--up)' : 'var(--down)'
+})
+
 const WIDTH = 960
 const HEIGHT = 340
-const PADDING = { left: 62, right: 18, top: 18, bottom: 30 }
+const PADDING = { left: 96, right: 20, top: 18, bottom: 30 }
 
 const plotWidth = WIDTH - PADDING.left - PADDING.right
 const plotHeight = HEIGHT - PADDING.top - PADDING.bottom
@@ -208,7 +215,7 @@ const extremumMarkers = computed(() => {
       kind,
       x,
       y,
-      labelX: Math.min(Math.max(x, PADDING.left + 52), WIDTH - PADDING.right - 52),
+      labelX: Math.min(Math.max(x, PADDING.left + 94), WIDTH - PADDING.right - 94),
       labelY: kind === 'max' ? y - 9 : y + 15,
       text: `${formatValue(list[index][1])} · ${list[index][0]}`,
     }
@@ -310,7 +317,7 @@ const alertMarkerPoint = computed(() => {
 </script>
 
 <template>
-  <div class="market-chart" @mousemove="handleMove" @mouseleave="handleLeave">
+  <div class="market-chart" :style="{ '--price-color': trendColor }" @mousemove="handleMove" @mouseleave="handleLeave">
     <div class="market-chart__legend">
       <button
         type="button"
@@ -362,8 +369,8 @@ const alertMarkerPoint = computed(() => {
     <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" class="market-chart__svg" role="img">
       <defs>
         <linearGradient id="market-area-gradient" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" style="stop-color: var(--accent); stop-opacity: 0.24" />
-          <stop offset="100%" style="stop-color: var(--accent); stop-opacity: 0.02" />
+          <stop offset="0%" style="stop-color: var(--price-color); stop-opacity: 0.17" />
+          <stop offset="100%" style="stop-color: var(--price-color); stop-opacity: 0" />
         </linearGradient>
       </defs>
 
@@ -394,7 +401,7 @@ const alertMarkerPoint = computed(() => {
         :x="tick.x"
         :y="HEIGHT - 8"
         class="market-chart__axis-label"
-        text-anchor="middle"
+        :text-anchor="tick.index === points.length - 1 ? 'end' : 'middle'"
       >
         {{ tick.label }}
       </text>
@@ -518,7 +525,7 @@ const alertMarkerPoint = computed(() => {
 }
 
 .market-chart__legend-swatch--main {
-  background: var(--accent);
+  background: var(--price-color);
 }
 
 .market-chart__legend-swatch--ma5 {
@@ -615,8 +622,8 @@ const alertMarkerPoint = computed(() => {
 
 .market-chart__line {
   fill: none;
-  stroke: var(--accent);
-  stroke-width: 2.4;
+  stroke: var(--price-color);
+  stroke-width: 1.7;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
@@ -628,7 +635,7 @@ const alertMarkerPoint = computed(() => {
 }
 
 .market-chart__dot {
-  fill: var(--accent);
+  fill: var(--price-color);
   stroke: var(--bg-page);
   stroke-width: 2;
 }

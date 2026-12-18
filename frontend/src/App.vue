@@ -45,9 +45,7 @@ const initialSection = sectionFromQuery(initialQuery.get('section'))
 
 const activeSection = ref<SectionKey>(initialSection)
 /** 已访问过的栏目保持挂载，切换栏目时不丢失资产、区间与研究参数 */
-const mountedSections = ref<SectionKey[]>(
-  Array.from(new Set<SectionKey>(['overview', initialSection])),
-)
+const mountedSections = ref<SectionKey[]>([initialSection])
 const monitorAsset = ref<string | null>(initialQuery.get('asset'))
 const researchKey = ref<string | null>(null)
 const monitorView = ref<MonitorView>(initialQuery.get('view') === 'risk' ? 'risk' : 'market')
@@ -129,7 +127,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'finance-ui': activeSection !== 'annotation', 'quotes-page': activeSection === 'overview' }">
     <header class="app-bar">
       <div class="app-bar__inner">
         <button type="button" class="brand" aria-label="万惠 WANHUI 首页" @click="go('overview')">
@@ -220,7 +218,7 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-if="mountedSections.includes('research')" v-show="activeSection === 'research'">
-        <RelationshipResearchView :initial-key="researchKey" :initial-tab="researchTab" />
+        <RelationshipResearchView :visible="activeSection === 'research'" :initial-key="researchKey" :initial-tab="researchTab" />
       </section>
 
       <section v-if="mountedSections.includes('portfolio')" v-show="activeSection === 'portfolio'">

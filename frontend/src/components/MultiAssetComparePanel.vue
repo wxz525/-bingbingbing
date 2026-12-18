@@ -15,22 +15,7 @@ const RANGES: { key: RangeKey; label: string; days: number }[] = [
   { key: '3y', label: '近 3 年', days: 1096 },
 ]
 
-const CANDIDATES = [
-  '沪深300',
-  '中证500',
-  '创业板指',
-  '恒生指数',
-  '标普500',
-  '纳斯达克100',
-  'COMEX黄金期货',
-  'WTI原油',
-  '美元指数DXY',
-  '比特币BTC',
-]
-
-const MAX_SELECTION = 5
-
-const selected = ref<string[]>(['沪深300', '标普500', 'COMEX黄金期货', '美元指数DXY'])
+const props = defineProps<{ assets: string[] }>()
 const range = ref<RangeKey>('1y')
 const data = ref<MarketCompareResponse | null>(null)
 const loading = ref(false)
@@ -40,28 +25,19 @@ let controller: AbortController | null = null
 
 const days = computed(() => RANGES.find((item) => item.key === range.value)?.days ?? 366)
 
-function toggle(name: string): void {
-  if (selected.value.includes(name)) {
-    if (selected.value.length <= 2) {
-      return
-    }
-    selected.value = selected.value.filter((item) => item !== name)
-    return
-  }
-  if (selected.value.length >= MAX_SELECTION) {
-    return
-  }
-  selected.value = [...selected.value, name]
-}
-
 async function load(): Promise<void> {
   controller?.abort()
   controller = new AbortController()
   const signal = controller.signal
   loading.value = true
   errorMessage.value = ''
+  data.value = null
   try {
-    data.value = await getMarketCompare(selected.value, days.value, signal)
+    const result = await getMarketCompare(props.assets, days.value, signal)
+    if (signal.aborted) return
+    const missing = props.assets.filter(name => !result.items.some(item => item.name === name))
+    if (missing.length) throw new Error('区间内缺少有效行情：' + missing.join('、'))
+    data.value = result
   } catch (error) {
     if (isAbortError(error)) {
       return
@@ -75,7 +51,7 @@ async function load(): Promise<void> {
   }
 }
 
-watch([selected, range], load, { immediate: true, deep: true })
+watch([() => props.assets, range], load, { immediate: true, deep: true })
 
 onBeforeUnmount(() => {
   controller?.abort()
@@ -120,21 +96,6 @@ const stats = computed(() => {
 <template>
   <div class="multi">
     <div class="multi__toolbar">
-      <div>
-        <span class="multi__label">对比资产（最多 {{ MAX_SELECTION }} 个）</span>
-        <div class="multi__chips">
-          <button
-            v-for="name in CANDIDATES"
-            :key="name"
-            type="button"
-            class="asset-chip"
-            :class="{ 'asset-chip--active': selected.includes(name) }"
-            @click="toggle(name)"
-          >
-            {{ name }}
-          </button>
-        </div>
-      </div>
       <div class="multi__range">
         <button
           v-for="item in RANGES"

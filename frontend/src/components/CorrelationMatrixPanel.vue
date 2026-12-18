@@ -1,27 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
-import { getMarketSeries } from '@/api/market'
 import { useTheme } from '@/composables/useTheme'
-import { isAbortError } from '@/utils/format'
 import {
   alignReturns,
   correlation,
   pairwiseCorrelations,
-  validPoints,
   type AlignedSeries,
   type Point,
 } from '@/utils/marketOverview'
-
-const CORE_ASSETS = [
-  '沪深300',
-  '中证500',
-  '创业板指',
-  '恒生指数',
-  '标普500',
-  '纳斯达克100',
-  'COMEX黄金期货',
-]
 
 type RangeKey = '3m' | '1y' | '3y'
 
@@ -33,6 +20,9 @@ const RANGES: { key: RangeKey; label: string; days: number }[] = [
 
 const props = withDefaults(
   defineProps<{
+    assets: string[]
+    series: Record<string, Point[]>
+    yields?: string[]
     /** 仅使用指定日期的收益样本（用于情境相关性） */
     restrictDates?: string[] | null
     /** 当前研究范围的说明，例如情境名称 */
@@ -45,110 +35,36 @@ const props = withDefaults(
 
 const { isDark } = useTheme()
 
-const selected = ref<string[]>([...CORE_ASSETS])
 const range = ref<RangeKey>('1y')
-const seriesMap = ref<Record<string, Point[]>>({})
-const loading = ref(true)
-const errorMessage = ref('')
 const activePair = ref<{ a: string; b: string } | null>(null)
-
-let controller: AbortController | null = null
 
 const rangeDays = computed(() => RANGES.find((item) => item.key === range.value)?.days ?? 366)
 
-function sliceByDays(points: Point[], days: number): Point[] {
+function sliceByDays(points: Point[], days: number, end: number): Point[] {
   if (!points.length) {
     return []
   }
-  const lastDate = Date.parse(points[points.length - 1][0])
-  const cutoff = lastDate - days * 24 * 60 * 60 * 1000
+  const cutoff = end - days * 24 * 60 * 60 * 1000
   const index = points.findIndex((point) => Date.parse(point[0]) >= cutoff)
-  return index <= 0 ? points : points.slice(index)
-}
-
-async function loadSeries(signal: AbortSignal): Promise<void> {
-  const missing = selected.value.filter((name) => !seriesMap.value[name])
-  if (!missing.length) {
-    return
-  }
-  const responses = await Promise.all(
-    missing.map((name) => getMarketSeries(name, signal).catch(() => null)),
-  )
-  const next = { ...seriesMap.value }
-  responses.forEach((item, index) => {
-    if (item) {
-      next[missing[index]] = validPoints(item.points)
-    }
-  })
-  seriesMap.value = next
-}
-
-async function load(): Promise<void> {
-  controller?.abort()
-  controller = new AbortController()
-  const signal = controller.signal
-  loading.value = true
-  errorMessage.value = ''
-  try {
-    await loadSeries(signal)
-    if (!aligned.value) {
-      errorMessage.value = '所选资产共同交易日样本不足，暂无法计算相关性'
-    }
-  } catch (error) {
-    if (isAbortError(error)) {
-      return
-    }
-    errorMessage.value = error instanceof Error ? error.message : '相关性数据加载失败'
-  } finally {
-    if (!signal.aborted) {
-      loading.value = false
-    }
-  }
-}
-
-onMounted(load)
-
-onBeforeUnmount(() => {
-  controller?.abort()
-})
-
-watch([selected, range], () => {
-  activePair.value = null
-  void load()
-})
-
-watch(
-  () => props.restrictDates,
-  () => {
-    activePair.value = null
-  },
-)
-
-function toggleAsset(name: string): void {
-  if (selected.value.includes(name)) {
-    if (selected.value.length <= 2) {
-      return
-    }
-    selected.value = selected.value.filter((item) => item !== name)
-    return
-  }
-  selected.value = [...selected.value, name]
+  return index < 0 ? [] : points.slice(index)
 }
 
 const aligned = computed<AlignedSeries | null>(() => {
-  const names = CORE_ASSETS.filter((name) => selected.value.includes(name) && seriesMap.value[name])
-  if (names.length < 2) {
-    return null
-  }
-  const base = alignReturns(
-    names.map((name) => ({ name, points: sliceByDays(seriesMap.value[name], rangeDays.value) })),
-    40,
-  )
+  const end = Math.max(...props.assets.map(name => {
+    const points = props.series[name]
+    return points.length ? Date.parse(points[points.length - 1][0]) : -Infinity
+  }))
+  const rows = props.assets.map(name => ({
+    name,
+    yieldSeries: props.yields?.includes(name),
+    points: props.restrictDates ? props.series[name] : sliceByDays(props.series[name], rangeDays.value, end),
+  }))
+  const base = alignReturns(rows, props.restrictDates ? 20 : 40)
   if (!base) {
     return null
   }
   const filter = props.restrictDates
-  if (!filter || !filter.length) {
+  if (!filter) {
     return base
   }
   const allowed = new Set(filter)
@@ -193,7 +109,9 @@ const pairList = computed(() => {
 watch(
   pairList,
   (list) => {
-    if (!activePair.value && list.length) {
+    const current = activePair.value
+    if (!list.length) activePair.value = null
+    else if (!current || !list.some(pair => pair.a === current.a && pair.b === current.b)) {
       activePair.value = { a: list[0].a, b: list[0].b }
     }
   },
@@ -367,22 +285,7 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 
 <template>
   <div class="corr">
-    <div class="corr__toolbar">
-      <div class="corr__assets">
-        <span class="corr__label">研究资产</span>
-        <div class="corr__chips">
-          <button
-            v-for="name in CORE_ASSETS"
-            :key="name"
-            type="button"
-            class="corr-chip"
-            :class="{ 'corr-chip--active': selected.includes(name) }"
-            @click="toggleAsset(name)"
-          >
-            {{ name }}
-          </button>
-        </div>
-      </div>
+    <div v-if="!restrictDates" class="corr__toolbar">
       <div class="corr__range">
         <button
           v-for="item in RANGES"
@@ -397,17 +300,12 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
       </div>
     </div>
 
-    <div v-if="errorMessage" class="corr__error">
-      <p>{{ errorMessage }}</p>
-      <button type="button" class="link-button" @click="load">重新加载</button>
-    </div>
-
     <div class="corr__body">
       <section class="matrix-panel">
         <div class="matrix-panel__head">
           <h3 class="matrix-panel__title">资产相关性矩阵</h3>
           <span class="data-hint">
-            日收益率 · 共同交易日 {{ sampleCount }} 个
+            {{ yields?.length ? '价格按收益率、利率按基点变化' : '日收益率' }} · 共同交易日 {{ sampleCount }} 个
             <template v-if="scopeLabel"> · {{ scopeLabel }}</template>
           </span>
         </div>
@@ -421,8 +319,7 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
           <span class="matrix-panel__focus-hint">样本 {{ sampleCount }} 个交易日</span>
         </div>
 
-        <div v-if="loading" class="matrix-panel__loading">相关性计算中</div>
-        <div v-else-if="matrix.length" class="matrix-scroll">
+        <div v-if="matrix.length" class="matrix-scroll">
           <div class="matrix" :style="{ gridTemplateColumns: `120px repeat(${names.length}, minmax(64px, 1fr))` }">
             <div class="matrix__corner">资产</div>
             <div
@@ -462,7 +359,7 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
             </template>
           </div>
         </div>
-        <div v-else class="matrix-panel__loading">暂无可用数据</div>
+        <div v-else class="matrix-panel__loading">所选资产共同交易日不足，至少需 {{ restrictDates ? 20 : 40 }} 个有效变化样本。</div>
 
         <div class="corr-legend">
           <div class="corr-legend__scale" role="img" aria-label="相关系数色标：-1 为青绿，0 为灰色，+1 为紫色">

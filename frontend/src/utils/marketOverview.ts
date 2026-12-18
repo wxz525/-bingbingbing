@@ -179,11 +179,11 @@ export interface AlignedSeries {
 }
 
 /**
- * 将多条序列按共同交易日对齐后转换为收益率序列。
+ * 按共同交易日对齐。价格计算收益率，收益率水平计算基点变化。
  * 任一条序列缺失的交易日会被剔除，保证相关性计算口径一致。
  */
 export function alignReturns(
-  seriesList: { name: string; points: Point[] }[],
+  seriesList: { name: string; points: Point[]; yieldSeries?: boolean }[],
   minSamples = 20,
 ): AlignedSeries | null {
   if (seriesList.length < 2) {
@@ -194,7 +194,7 @@ export function alignReturns(
     for (const [date, value] of validPoints(item.points)) {
       map.set(date, value)
     }
-    return { name: item.name, map }
+    return { name: item.name, map, yieldSeries: item.yieldSeries }
   })
 
   const commonDates = [...maps[0].map.keys()]
@@ -210,6 +210,7 @@ export function alignReturns(
     returns[entry.name] = []
   }
 
+  const alignedDates: string[] = []
   for (let index = 1; index < commonDates.length; index += 1) {
     const previousDate = commonDates[index - 1]
     const currentDate = commonDates[index]
@@ -218,11 +219,12 @@ export function alignReturns(
     for (const entry of maps) {
       const previous = entry.map.get(previousDate) as number
       const current = entry.map.get(currentDate) as number
-      if (previous === 0 || !Number.isFinite(previous) || !Number.isFinite(current)) {
+      if ((!entry.yieldSeries && previous === 0) || !Number.isFinite(previous) || !Number.isFinite(current)) {
         complete = false
         break
       }
-      row[entry.name] = current / previous - 1
+      // Yield levels are expressed in percentage points. Compare their changes in bp.
+      row[entry.name] = entry.yieldSeries ? (current - previous) * 100 : current / previous - 1
     }
     if (!complete) {
       continue
@@ -230,13 +232,14 @@ export function alignReturns(
     for (const entry of maps) {
       returns[entry.name].push(row[entry.name])
     }
+    alignedDates.push(currentDate)
   }
 
   const sampleCount = returns[maps[0].name]?.length ?? 0
   if (sampleCount < minSamples) {
     return null
   }
-  return { dates: commonDates.slice(1), returns }
+  return { dates: alignedDates, returns }
 }
 
 export function correlation(valuesA: number[], valuesB: number[]): number | null {

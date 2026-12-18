@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 
 import { getCalendarEvents } from '@/api/calendar'
 import { getMarketRanking, getMarketSeries, listMarketAssets } from '@/api/market'
@@ -41,15 +41,15 @@ const TABLE_TABS: { key: 'equity' | 'commodities' | 'fx' | 'rates'; label: strin
 // 市场状态核心图表的研究资产（有充分历史序列）
 const STATE_ASSETS = ['沪深300', '中证500', '创业板指', '恒生指数', '标普500', '纳斯达克100']
 
-const STATE_OPTIONS = STATE_ASSETS.map((name) => ({ name, label: name }))
 
-type RangeKey = '1m' | '3m' | '1y' | '3y' | 'all'
+type RangeKey = '1m' | '3m' | '6m' | '1y' | '3y' | 'all'
 
 const RANGE_OPTIONS: { key: RangeKey; label: string; days: number | null }[] = [
-  { key: '1m', label: '1M', days: 31 },
-  { key: '3m', label: '3M', days: 92 },
-  { key: '1y', label: '1Y', days: 366 },
-  { key: '3y', label: '3Y', days: 1096 },
+  { key: '1m', label: '1个月', days: 31 },
+  { key: '3m', label: '3个月', days: 92 },
+  { key: '6m', label: '6个月', days: 183 },
+  { key: '1y', label: '1年', days: 366 },
+  { key: '3y', label: '3年', days: 1096 },
   { key: 'all', label: '全部', days: null },
 ]
 
@@ -58,14 +58,45 @@ const RANGE_OPTIONS: { key: RangeKey; label: string; days: number | null }[] = [
  * ------------------------------------------------------------------ */
 
 const assets = ref<MarketAsset[]>([])
-const seriesMap = ref<Record<string, MarketSeries>>({})
+const seriesMap = shallowRef<Record<string, MarketSeries>>({})
 const ranking = ref<MarketRankingItem[]>([])
 const macroEvents = ref<CalendarEvent[]>([])
 
 const stateAsset = ref('沪深300')
 const stateRange = ref<RangeKey>('1y')
-const selectedAsset = ref('沪深300')
 const activeTableTab = ref<'equity' | 'commodities' | 'fx' | 'rates'>('equity')
+const favoriteKey = 'wanhui-market-favorites'
+function readFavorites(): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(favoriteKey) || '[]')
+    if (Array.isArray(saved)) return saved.filter(name => typeof name === 'string')
+  } catch { /* Storage may be unavailable. */ }
+  return []
+}
+const favorites = ref(readFavorites())
+const favoritesOnly = ref(false)
+function toggleFavorite() {
+  const name = stateAsset.value
+  favorites.value = favorites.value.includes(name)
+    ? favorites.value.filter(item => item !== name)
+    : [...favorites.value, name]
+  try { localStorage.setItem(favoriteKey, JSON.stringify(favorites.value)) } catch { /* Session only */ }
+}
+const sampleMode = import.meta.env.VITE_SAMPLE_DATA === 'true'
+const searchInput = ref<HTMLInputElement>()
+const copied = ref('')
+function browseAssets() {
+  favoritesOnly.value = false
+  navQuery.value = ''
+  searchInput.value?.focus()
+}
+async function copyQuote() {
+  try {
+    await navigator.clipboard.writeText([sampleMode ? '模拟数据' : '', stateAsset.value, quote.value.code, quote.value.latest, rangeOption.value.label, stateHeadline.value].filter(Boolean).join(' '))
+    copied.value = '行情已复制'
+  } catch { copied.value = '未能复制行情' }
+  window.setTimeout(() => { copied.value = '' }, 2200)
+}
 const navQuery = ref('')
 
 const loading = ref(true)
@@ -97,6 +128,25 @@ function sliceByRange(points: Point[], days: number | null): Point[] {
   return days === null ? validPoints(points) : sliceByDays(points, days)
 }
 
+// Prioritize the chart and risk summary. Leave capacity for navigation
+// and move any newly selected asset to the front of the next batch.
+const pendingNames = ref<string[]>([])
+async function loadRemaining(signal: AbortSignal) {
+  while (pendingNames.value.length && !signal.aborted) {
+    await new Promise(resolve => setTimeout(resolve, 1600))
+    if (signal.aborted) return
+    const batch = pendingNames.value.slice(0, 2)
+    const results = await Promise.all(batch.map(name => getMarketSeries(name, signal).catch(() => null)))
+    if (signal.aborted) return
+    const next = { ...seriesMap.value }
+    results.forEach((series, i) => {
+      if (series) next[batch[i]] = series
+    })
+    seriesMap.value = next
+    pendingNames.value = pendingNames.value.filter(name => !batch.includes(name))
+  }
+}
+
 async function loadAll(): Promise<void> {
   controller?.abort()
   controller = new AbortController()
@@ -107,24 +157,33 @@ async function loadAll(): Promise<void> {
   try {
     const assetResponse = await listMarketAssets(signal)
     const allNames = assetResponse.items.map((item) => item.name)
+    const preferred = ['中证1000', ...STATE_ASSETS, ...allNames]
+    const ordered = [...new Set(preferred)].filter(name => allNames.includes(name))
+    const first = ordered.slice(0, 9)
     const seriesList = await Promise.all(
-      allNames.map((name) => getMarketSeries(name, signal).catch(() => null)),
+      first.map((name) => getMarketSeries(name, signal).catch(() => null)),
     )
 
+    if (signal.aborted) return
     const map: Record<string, MarketSeries> = {}
     seriesList.forEach((item, index) => {
       if (item) {
-        map[allNames[index]] = item
+        map[first[index]] = item
       }
     })
     if (!Object.keys(map).length) {
       throw new Error('核心资产序列暂不可用')
     }
     assets.value = assetResponse.items
+    if (!seriesMap.value[stateAsset.value]) {
+      selectAsset(['中证1000', stateAsset.value, ...allNames].find(name => map[name]?.points.length) ?? stateAsset.value)
+    }
     seriesMap.value = map
     loading.value = false
 
     void loadSecondary(signal)
+    pendingNames.value = ordered.slice(first.length)
+    void loadRemaining(signal)
   } catch (error) {
     if (isAbortError(error)) {
       return
@@ -215,6 +274,8 @@ function yieldBp(name: string): number | null {
 }
 
 interface NavAsset {
+  code: string | null
+  latest: string
   name: string
   category: string
   field: string
@@ -226,14 +287,16 @@ interface NavAsset {
 const navGroups = computed<{ category: string; items: NavAsset[] }[]>(() => {
   const query = navQuery.value.trim().toLowerCase()
   const filtered = query
-    ? assets.value.filter((asset) => asset.name.toLowerCase().includes(query))
+    ? assets.value.filter(asset => asset.name.toLowerCase().includes(query) || asset.wind_code?.toLowerCase().includes(query))
     : assets.value
 
   const groups: { category: string; items: NavAsset[] }[] = []
   for (const category of CATEGORY_ORDER) {
     const items = filtered
-      .filter((asset) => asset.category === category)
+      .filter(asset => asset.category === category && (!favoritesOnly.value || favorites.value.includes(asset.name)))
       .map((asset) => {
+        const history = seriesPoints(asset.name)
+        const latest = quoteText(asset.name, history[history.length - 1]?.[1])
         const isYield = asset.field === 'yield'
         if (isYield) {
           const bp = yieldBp(asset.name)
@@ -241,6 +304,8 @@ const navGroups = computed<{ category: string; items: NavAsset[] }[]>(() => {
             name: asset.name,
             category: asset.category,
             field: asset.field,
+            code: asset.wind_code,
+            latest,
             metric: bp === null ? '--' : `${bp >= 0 ? '+' : ''}${bp.toFixed(1)} bp`,
             tone: 'neutral' as const,
           }
@@ -250,6 +315,8 @@ const navGroups = computed<{ category: string; items: NavAsset[] }[]>(() => {
           name: asset.name,
           category: asset.category,
           field: asset.field,
+          code: asset.wind_code,
+          latest,
           metric: rate === undefined ? '--' : formatPercent(rate, 2),
           tone: rate === undefined ? 'flat' : toneOf(rate),
         }
@@ -262,8 +329,11 @@ const navGroups = computed<{ category: string; items: NavAsset[] }[]>(() => {
 })
 
 function selectAsset(name: string): void {
-  selectedAsset.value = name
+  hoverIndex.value = null
   stateAsset.value = name
+  if (pendingNames.value.includes(name)) {
+    pendingNames.value = [name, ...pendingNames.value.filter(item => item !== name)]
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -328,11 +398,25 @@ const tableRows = computed<TableRow[]>(() =>
  * ------------------------------------------------------------------ */
 
 const rangeOption = computed(
-  () => RANGE_OPTIONS.find((item) => item.key === stateRange.value) ?? RANGE_OPTIONS[2],
+  () => RANGE_OPTIONS.find((item) => item.key === stateRange.value) ?? RANGE_OPTIONS.find(item => item.key === '1y')!,
 )
 
 const stateAllPoints = computed(() => seriesPoints(stateAsset.value))
 const statePoints = computed(() => sliceByRange(stateAllPoints.value, rangeOption.value.days))
+function quoteText(name: string, value?: number) {
+  if (value == null) return '—'
+  return formatNumber(value) + (assets.value.find(asset => asset.name === name)?.field === 'yield' ? '%' : '')
+}
+const quote = computed(() => {
+  const prices = statePoints.value.map(point => point[1])
+  const display = (value?: number) => quoteText(stateAsset.value, value)
+  return {
+    code: assets.value.find(asset => asset.name === stateAsset.value)?.wind_code,
+    latest: display(prices[prices.length - 1]),
+    high: prices.length ? display(Math.max(...prices)) : '—',
+    low: prices.length ? display(Math.min(...prices)) : '—',
+  }
+})
 const stateStats = computed(() => periodStats(statePoints.value))
 
 const volHistory = computed(() =>
@@ -356,7 +440,7 @@ const stateHeadline = computed(() => {
   if (!stats || stats.changePct === null) {
     return '--'
   }
-  return formatPercent(stats.changePct, 1)
+  return formatPercent(stats.changePct, 2)
 })
 
 const stateTrendLabel = computed(() => {
@@ -372,8 +456,8 @@ const stateTrendLabel = computed(() => {
 
 /* 大型历史行情面积图（复用现有 SVG 绘制） */
 const CHART_W = 960
-const CHART_H = 280
-const CHART_PAD = { left: 62, right: 18, top: 14, bottom: 30 }
+const CHART_H = 326
+const CHART_PAD = { left: 6, right: 64, top: 14, bottom: 30 }
 const chartPlotWidth = CHART_W - CHART_PAD.left - CHART_PAD.right
 const chartPlotHeight = CHART_H - CHART_PAD.top - CHART_PAD.bottom
 
@@ -399,13 +483,22 @@ const priceChart = computed(() => {
 
   const rising = points[points.length - 1][1] >= points[0][1]
 
-  const yTicks = Array.from({ length: 4 }, (_, index) => {
-    const value = min + ((max - min) * index) / 3
+  const yTicks = Array.from({ length: 6 }, (_, index) => {
+    const value = min + ((max - min) * index) / 5
     return { value, y: yFor(value), text: formatNumber(value, value >= 1000 ? 0 : 2) }
   })
 
+  const months = new Map<string, number>()
+  points.forEach(([date], index) => {
+    const key = date.slice(0, 7)
+    if (!months.has(key)) months.set(key, index)
+  })
   const ratios = [0, 0.25, 0.5, 0.75, 1]
-  const xTicks = ratios.map((ratio) => {
+  const xTicks = stateRange.value === '1y' && months.size >= 10
+    ? Array.from(months.entries()).slice(-12).map(([month, index]) => ({
+        x: xFor(index), index, text: Number(month.slice(5)) + '月',
+      }))
+    : ratios.map((ratio) => {
     const index = Math.round((points.length - 1) * ratio)
     return { index, x: xFor(index), text: points[index][0] }
   })
@@ -451,10 +544,7 @@ const hoverPoint = computed(() => {
   }
 })
 
-function setStateAsset(name: string): void {
-  stateAsset.value = name
-  hoverIndex.value = null
-}
+
 
 function setRange(key: RangeKey): void {
   stateRange.value = key
@@ -462,7 +552,7 @@ function setRange(key: RangeKey): void {
 }
 
 /* ------------------------------------------------------------------ *
- * 右侧：风险信号（波动率历史分位最高资产）
+ * 风险信号（波动率历史分位最高资产）
  * ------------------------------------------------------------------ */
 
 const riskSignal = computed<{ name: string; percentile: number } | null>(() => {
@@ -519,13 +609,19 @@ function macroFactText(event: CalendarEvent): string {
       <!-- 左侧：资产导航 -->
       <aside class="markets-nav">
         <div class="markets-nav__search">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="8"/><path d="m16 16 6 6"/></svg>
           <input
-            v-model="navQuery"
+            ref="searchInput" v-model="navQuery" @input="favoritesOnly = false"
             type="search"
             class="markets-nav__input"
-            placeholder="搜索资产 / Wind 代码"
+            placeholder="搜索资产"
             aria-label="搜索资产"
           />
+        </div>
+        <div class="list-filter">
+          <button type="button" :aria-pressed="!favoritesOnly" @click="favoritesOnly = false">全部</button>
+          <button type="button" :aria-pressed="favoritesOnly" @click="favoritesOnly = true">自选</button>
+          <button class="add-asset" type="button" aria-label="搜索资产并用星标添加自选" title="搜索资产并用星标添加自选" @click="browseAssets">＋</button>
         </div>
         <div class="markets-nav__scroll">
           <div v-for="group in navGroups" :key="group.category" class="markets-group">
@@ -535,18 +631,18 @@ function macroFactText(event: CalendarEvent): string {
                 <button
                   type="button"
                   class="markets-row"
-                  :class="{ 'markets-row--active': selectedAsset === item.name }"
+                  :class="{ 'markets-row--active': stateAsset === item.name }"
                   @click="selectAsset(item.name)"
                 >
-                  <span class="markets-row__name">{{ item.name }}</span>
+                  <span class="markets-row__name">{{ item.name }}<small v-if="item.code" class="wind-code">{{ item.code }}</small></span>
                   <span class="markets-row__metric" :class="item.tone === 'neutral' ? '' : `is-${item.tone}`">
-                    {{ item.metric }}
+                    <span>{{ item.latest }}</span><small>{{ item.metric }}</small>
                   </span>
                 </button>
               </li>
             </ul>
           </div>
-          <div v-if="!navGroups.length" class="markets-nav__empty">无匹配资产</div>
+          <div v-if="!navGroups.length" class="markets-nav__empty">{{ favoritesOnly && !favorites.length ? '点击资产名称旁的星标添加自选' : '无匹配资产' }}</div>
         </div>
       </aside>
 
@@ -556,26 +652,36 @@ function macroFactText(event: CalendarEvent): string {
         <section class="panel market-state">
           <div class="panel__head">
             <div>
-              <h1 class="market-state__title">{{ stateAsset }}</h1>
+              <h1 class="market-state__title">{{ stateAsset }}
+                <span v-if="quote.code" class="wind-code">{{ quote.code }}</span>
+                <button type="button" class="favorite" :aria-pressed="favorites.includes(stateAsset)" aria-label="自选资产" @click="toggleFavorite">
+                  <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" :fill="favorites.includes(stateAsset) ? 'currentColor' : 'none'"><path d="M12 2.5l3 6.2 6.8 1-4.9 4.8 1.2 6.8-6.1-3.2-6.1 3.2 1.2-6.8-4.9-4.8 6.8-1z"/></svg>
+                </button>
+              </h1>
+              <small v-if="sampleMode" class="sample-note">模拟数据 · 本地联调</small>
             </div>
-            <button type="button" class="ghost-link" @click="emit('open-asset', stateAsset)">
-              进入市场监控 →
-            </button>
+            <div class="quote-tools">
+              <button type="button" title="复制行情" aria-label="复制行情" @click="copyQuote">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8 10.5 7-4m-7 7 7 4"/></svg>
+              </button>
+              <details>
+                <summary aria-label="更多操作">•••</summary>
+                <button type="button" @click="emit('open-asset', stateAsset)">进入市场监控</button>
+              </details>
+              <span v-if="copied" role="status">{{ copied }}</span>
+            </div>
           </div>
 
-          <div class="market-state__controls">
-            <div class="market-state__assets" role="group" aria-label="研究资产">
-              <button
-                v-for="option in STATE_OPTIONS"
-                :key="option.name"
-                type="button"
-                class="chip"
-                :class="{ 'chip--active': stateAsset === option.name }"
-                @click="setStateAsset(option.name)"
-              >
-                {{ option.label }}
-              </button>
+          <div class="market-state__metrics">
+            <div class="market-state__primary">
+              <span class="quote-price">{{ quote.latest }}</span>
+              <span class="market-state__metric" :class="(stateStats?.changePct ?? 0) >= 0 ? 'is-up' : 'is-down'">
+                {{ stateHeadline }}
+              </span>
+              <span class="market-state__caption">{{ stateRange === '1y' ? '过去一年' : rangeOption.label + '区间涨跌幅' }}</span>
             </div>
+          </div>
+          <div class="market-state__controls">
             <div class="market-state__ranges" role="group" aria-label="时间区间">
               <button
                 v-for="option in RANGE_OPTIONS"
@@ -590,41 +696,20 @@ function macroFactText(event: CalendarEvent): string {
             </div>
           </div>
 
-          <div class="market-state__metrics">
-            <div class="market-state__primary">
-              <span class="market-state__metric" :class="(stateStats?.changePct ?? 0) >= 0 ? 'is-up' : 'is-down'">
-                {{ stateHeadline }}
-              </span>
-              <span class="market-state__caption">{{ rangeOption.label }}区间涨跌幅</span>
-            </div>
-            <div class="market-state__aux">
-              <div class="aux-item">
-                <span class="aux-item__label">趋势</span>
-                <span class="aux-item__value">{{ stateTrendLabel }}</span>
-              </div>
-              <div class="aux-item">
-                <span class="aux-item__label">20 日年化波动</span>
-                <span class="aux-item__value">
-                  {{ currentVol === null ? '--' : `${(currentVol * 100).toFixed(1)}%` }}
-                </span>
-              </div>
-              <div class="aux-item">
-                <span class="aux-item__label">波动分位</span>
-                <span class="aux-item__value">
-                  {{ volPercentile === null ? '--' : `${volPercentile.toFixed(0)}%` }}
-                </span>
-              </div>
-            </div>
-          </div>
-
           <div class="market-state__chart">
-            <div v-if="loading" class="placeholder">行情序列加载中</div>
+            <div v-if="loading || pendingNames.includes(stateAsset)" class="placeholder">行情序列加载中</div>
             <div v-else-if="!priceChart" class="placeholder">该资产在所选区间内的历史样本不足</div>
             <template v-else>
               <svg :viewBox="`0 0 ${CHART_W} ${CHART_H}`" class="state-chart" role="img" :aria-label="`${stateAsset} ${rangeOption.label}价格走势`" @mousemove="handleChartMove" @mouseleave="clearChartHover">
                 <line v-for="(tick, index) in priceChart.yTicks" :key="`gy-${index}`" :x1="CHART_PAD.left" :x2="CHART_W - CHART_PAD.right" :y1="tick.y" :y2="tick.y" class="state-chart__grid" />
-                <text v-for="(tick, index) in priceChart.yTicks" :key="`ty-${index}`" :x="CHART_PAD.left - 8" :y="tick.y + 4" class="state-chart__tick" text-anchor="end">{{ tick.text }}</text>
+                <text v-for="(tick, index) in priceChart.yTicks" :key="`ty-${index}`" :x="CHART_W - CHART_PAD.right + 8" :y="tick.y + 4" class="state-chart__tick" text-anchor="start">{{ tick.text }}</text>
                 <text v-for="(tick, index) in priceChart.xTicks" :key="`tx-${index}`" :x="tick.x" :y="CHART_H - 10" class="state-chart__tick" :text-anchor="index === 0 ? 'start' : index === priceChart.xTicks.length - 1 ? 'end' : 'middle'">{{ tick.text }}</text>
+                <defs>
+                  <linearGradient id="overview-fill" x2="0" y2="1">
+                    <stop :stop-color="priceChart.rising ? 'var(--up)' : 'var(--down)'" class="area-top" stop-opacity=".16" />
+                    <stop offset="1" :stop-color="priceChart.rising ? 'var(--up)' : 'var(--down)'" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
                 <path :d="priceChart.area" class="state-chart__area" :class="priceChart.rising ? 'state-chart__area--up' : 'state-chart__area--down'" />
                 <path :d="priceChart.line" class="state-chart__line" :class="priceChart.rising ? 'state-chart__line--up' : 'state-chart__line--down'" />
                 <line v-if="hoverPoint" :x1="hoverPoint.x" :x2="hoverPoint.x" :y1="CHART_PAD.top" :y2="CHART_H - CHART_PAD.bottom" class="state-chart__crosshair" />
@@ -637,6 +722,23 @@ function macroFactText(event: CalendarEvent): string {
               </div>
             </template>
           </div>
+            <div class="market-state__aux" :aria-label="stateTrendLabel">
+
+              <div class="aux-item">
+                <span class="aux-item__label">20 日年化波动</span>
+                <span class="aux-item__value">
+                  {{ currentVol === null ? '--' : `${(currentVol * 100).toFixed(1)}%` }}
+                </span>
+              </div>
+              <div class="aux-item">
+                <span class="aux-item__label">波动分位</span>
+                <span class="aux-item__value">
+                  {{ volPercentile === null ? '--' : `${volPercentile.toFixed(0)}%` }}
+                </span>
+              </div>
+              <div class="aux-item"><span class="aux-item__label">区间最高</span><span class="aux-item__value">{{ quote.high }}</span></div>
+              <div class="aux-item"><span class="aux-item__label">区间最低</span><span class="aux-item__value">{{ quote.low }}</span></div>
+            </div>
         </section>
 
         <!-- GLOBAL MARKETS -->
@@ -670,7 +772,7 @@ function macroFactText(event: CalendarEvent): string {
             </tbody>
           </table>
         </section>
-      </main>
+
 
       <!-- 右侧：关注信息栏 -->
       <aside class="watchbar">
@@ -704,6 +806,7 @@ function macroFactText(event: CalendarEvent): string {
           <button type="button" class="ghost-link ghost-link--center" @click="emit('open-section', 'macro')">进入宏观与事件 →</button>
         </section>
       </aside>
+      </main>
     </div>
   </div>
 </template>
@@ -748,7 +851,7 @@ function macroFactText(event: CalendarEvent): string {
   text-decoration: underline;
 }
 
-/* 三栏骨架 */
+/* 资产导航与行情工作区 */
 .overview__shell {
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr) 284px;
@@ -901,11 +1004,7 @@ function macroFactText(event: CalendarEvent): string {
   padding: 14px 20px 0;
 }
 
-.market-state__assets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
+
 
 .market-state__ranges {
   display: inline-flex;
@@ -1033,17 +1132,11 @@ function macroFactText(event: CalendarEvent): string {
   font-size: 16px;
 }
 
-.state-chart__area--up {
-  fill: var(--up-soft);
-}
-
-.state-chart__area--down {
-  fill: var(--down-soft);
-}
+.state-chart__area { fill: url(#overview-fill); }
 
 .state-chart__line {
   fill: none;
-  stroke-width: 2.4;
+  stroke-width: 1.7;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
@@ -1253,15 +1346,82 @@ function macroFactText(event: CalendarEvent): string {
 }
 
 /* ---------- 响应式 ---------- */
-@media (max-width: 1180px) {
-  .overview__shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .markets-nav,
-  .watchbar {
-    position: static;
-    max-height: none;
-  }
+.overview__shell {
+  grid-template-columns: clamp(235px,20vw,295px) minmax(0,1fr);
+  gap: 0;
+}
+.overview .panel { border: 0; background: transparent; border-radius: 0; }
+.overview .markets-nav {
+  position: sticky;
+  top: 76px;
+  height: calc(100dvh - 76px);
+  max-height: none;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--bg-page);
+  padding: 14px 12px 0 0;
+}
+.markets-nav .markets-nav__search { border: 0; padding: 6px; }
+.markets-nav .markets-nav__input { background: var(--bg-panel); border: 0; height: 36px; padding-inline: 12px; }
+.list-filter { display: flex; gap: 6px; padding: 6px; }
+.favorite,.list-filter button {
+  border: 0;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+  padding: 4px 12px;
+  border-radius: 6px;
+}
+.list-filter button[aria-pressed=true],.list-filter button:hover,.favorite:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.markets-nav .markets-row { border: 0; border-radius: 8px; padding: 9px 14px; }
+.markets-nav .markets-row--active { background: var(--bg-hover); box-shadow: none; }
+.markets-nav .markets-row__name { font-size: 15px; font-weight: 400; text-align: left; }
+.wind-code { display: block; font-size: 13px; color: var(--text-muted); }
+.markets-row__metric { display: grid; text-align: right; gap: 2px; }
+.markets-row__metric span { color: var(--text-primary); font-size: 14px; }
+.markets-row__metric small { font-size: 12px; font-weight: 400; }
+.workspace { padding: 12px 0 0 clamp(0px,1vw,18px); }
+.market-state .market-state__title { display: flex; align-items: center; font-size: 24px; font-weight: 500; }
+.favorite { display: inline-flex; padding: 6px; margin-left: 6px; }
+.favorite[aria-pressed=true] { color: var(--text-primary); }
+.market-state .market-state__primary { flex-wrap: wrap; gap: 6px 14px; }
+.quote-price { font-size: 40px; font-weight: 500; line-height: 1.16; letter-spacing: -.035em; }
+.market-state .market-state__metric { font-size: 18px; font-weight: 400; }
+.market-state .market-state__ranges { gap: 6px; flex-wrap: wrap; }
+.overview .chip.chip--range {
+  border: 0;
+  border-radius: 6px;
+  margin: 0;
+  font-size: 14px;
+  padding: 6px 13px;
+  font-weight: 400;
+  box-shadow: none;
+}
+.overview .chip.chip--active { background: var(--bg-hover); color: var(--text-primary); }
+.market-state .market-state__chart { padding: 0; margin: 18px 16px; }
+.market-state .market-state__aux {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 8%;
+  padding: 10px 20px 24px;
+}
+.market-state .aux-item { flex-direction: row; justify-content: space-between; align-items: baseline; }
+.market-state .aux-item__value { font-size: 16px; font-weight: 500; }
+.market-state .aux-item__label { font-size: 14px; }
+.workspace .global-markets, .workspace .watchbar { border-top: 1px solid var(--border); }
+.workspace .watchbar { display: grid; position: static; grid-template-columns: 1fr 1fr; max-height: none; }
+@media (max-width: 760px) {
+  .overview__shell { grid-template-columns: minmax(0,1fr); }
+  .overview .markets-nav { position: static; height: 215px; padding: 0; border: 0; border-bottom: 1px solid var(--border); }
+  .workspace { padding: 0; }
+  .workspace .watchbar,.market-state .market-state__aux { grid-template-columns: 1fr; }
+  .workspace .panel__head,.market-state .market-state__controls,.market-state .market-state__metrics,.market-state .market-state__aux { padding-inline: 4px; }
+  .overview .chip.chip--range { padding-inline: 7px; }
+  .market-state .market-state__chart { margin-inline: 0; }
+  .market-state .state-chart__tick { font-size: 23px; }
 }
 </style>

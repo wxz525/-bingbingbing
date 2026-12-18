@@ -190,9 +190,6 @@ onMounted(async () => {
 <template>
   <div class="monitor">
     <header class="monitor__head">
-      <div>
-        <h1 class="monitor__title">市场监控</h1>
-      </div>
       <MarketAlertPopover
         v-model:visible="popoverVisible"
         :records="alertRecords"
@@ -220,16 +217,18 @@ onMounted(async () => {
       </MarketAlertPopover>
     </header>
 
-    <nav class="monitor__tabs" aria-label="市场监控子栏目">
+    <nav class="monitor__tabs section-switch" aria-label="市场监控子栏目">
       <button
         v-for="tab in TABS"
         :key="tab.key"
         type="button"
         class="monitor-tab"
+        :aria-pressed="props.view === tab.key"
         :class="{ 'monitor-tab--active': props.view === tab.key }"
         @click="selectTab(tab.key)"
       >
         <span class="monitor-tab__label">{{ tab.label }}</span>
+        <span class="monitor-tab__hint">{{ tab.hint }}</span>
       </button>
     </nav>
 

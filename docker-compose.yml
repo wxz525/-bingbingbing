@@ -125,6 +125,10 @@ services:
       FUTURES_DB_PATH: /app/cache/futures.db
       MARKET_DB_PATH: /app/cache/market.db
       REPORTS_DB_PATH: /app/cache/reports.db
+      # 内部标注库：默认关闭工具但保留数据文件，便于内部环境开启后继续使用历史标注
+      ANNOTATION_DB_PATH: /app/cache/annotation.db
+      # 内部工具开关：默认 false（客户版不注册 /api/v1/macro-annotation 路由）
+      INTERNAL_ANNOTATION_ENABLED: ${INTERNAL_ANNOTATION_ENABLED:-false}
       # 市场状态/预警流水线：任务队列 + 状态 + 预警（与行情库同一命名卷，可写）
       STATE_DB_PATH: /app/cache/state.db
       PIPELINE_ENABLED: ${PIPELINE_ENABLED:-true}
@@ -168,6 +172,8 @@ services:
       context: ./frontend
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/}
+        # 内部标注入口开关：默认 false，客户镜像不渲染内部标注导航
+        VITE_INTERNAL_ANNOTATION_ENABLED: ${VITE_INTERNAL_ANNOTATION_ENABLED:-false}
     restart: unless-stopped
     ports:
       - "${FRONTEND_HOST_PORT:-8080}:80"

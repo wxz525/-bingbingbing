@@ -183,6 +183,42 @@ docker compose up -d --build        # 改代码后重建
 | `GET /api/v1/pipeline/alerts` | 预警事件列表（支持 `level`、`trade_date` 过滤） |
 | `POST /api/v1/pipeline/demo/seed` `DELETE /api/v1/pipeline/demo` | 生成 / 清理确定性演示行情 |
 
+### 内部工具：宏观事件人工标注（默认关闭，非客户功能）
+
+该标注工作台只供内部研发/投研团队使用，**不属于客户交付功能**，默认 `false` 时不注册
+路由、不显示入口，客户版无需关心。规范细节见 [docs/macro-annotation-spec.md](docs/macro-annotation-spec.md) 第 9 节。
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `INTERNAL_ANNOTATION_ENABLED` | `false` | 后端开关；关闭时 `/api/v1/macro-annotation/*` 一律 404 `INTERNAL_FEATURE_DISABLED` |
+| `VITE_INTERNAL_ANNOTATION_ENABLED` | `false` | 前端构建开关；关闭时导航不出现“事件标注（内部）” |
+| `ANNOTATION_DB_PATH` | 空（`<data>/.annotation-index/annotation.db`） | 标注、审核历史、模型产物库；关闭开关不删除数据 |
+
+内部环境启用：
+
+```powershell
+# .env
+INTERNAL_ANNOTATION_ENABLED=true
+VITE_INTERNAL_ANNOTATION_ENABLED=true
+AUTH_ENABLED=true
+AUTH_USERS=alice:pwd:analyst,bob:pwd:admin
+JWT_SECRET=<openssl rand -hex 32>
+```
+
+重新构建启动（compose 会自动把两个开关透传给 backend 与前端构建参数）：
+
+```powershell
+docker compose up -d --build
+```
+
+流程：`analyst` 登录 → “事件标注（内部）” → 逐条选标签、写依据 → 保存草稿/提交复核 →
+`admin` 复核确认/退回/驳回/仲裁 → `POST /api/v1/macro-annotation/models/train` 训练
+（仅读取 `confirmed` 标签，产出候选版本，需显式 `activate`）。
+
+前端没有登录页，内部标注接口从 `localStorage.token` 读取 JWT：先调用 `POST /api/v1/auth/token`
+拿到 `access_token`，在浏览器控制台执行 `localStorage.setItem('token','<access_token>')` 后刷新。
+未登录访问标注页会直接显示后端 401“该数据需要访问令牌”，不会展示任何标注数据。
+
 ### 认证与权限（JWT）
 
 默认 `AUTH_ENABLED=false`：匿名可读全部数据（等价 admin），便于本地演示与前端直接联调。

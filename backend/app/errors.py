@@ -92,6 +92,26 @@ class PipelineRangeTooLarge(ApiError):
         )
 
 
+class AnnotationEventNotFound(ApiError):
+    def __init__(self, event_id: str) -> None:
+        super().__init__(404, "ANNOTATION_EVENT_NOT_FOUND", f"事件不存在：{event_id}")
+
+
+class AnnotationConflict(ApiError):
+    def __init__(self, message: str) -> None:
+        super().__init__(409, "ANNOTATION_CONFLICT", message)
+
+
+class AnnotationInvalidTransition(ApiError):
+    def __init__(self, message: str) -> None:
+        super().__init__(400, "ANNOTATION_INVALID_TRANSITION", message)
+
+
+class AnnotationModelNotFound(ApiError):
+    def __init__(self, model_version: str) -> None:
+        super().__init__(404, "ANNOTATION_MODEL_NOT_FOUND", f"模型版本不存在：{model_version}")
+
+
 def error_content(code: str, message: str, field_errors: dict[str, str] | None = None) -> dict[str, Any]:
     return {
         "code": code,

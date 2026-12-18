@@ -357,6 +357,38 @@ class NewsIndexRepository:
             "sentiment": row[8] or None,
         }
 
+    def sample_candidates(
+        self,
+        keywords: list[str],
+        limit: int = 500,
+        exclude_keywords: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """按标题关键词取最新候选池，供标注工作台做类型均衡采样（只读）。
+
+        ``exclude_keywords`` 用于在 SQL 层排除高噪声模式（如"融资余额"刷屏）。
+        返回字段与 list_news 的行结构一致（id/date/title/source），不含正文。
+        """
+        if not keywords or not self._db_path.exists():
+            return []
+        clauses = " OR ".join("title LIKE ? ESCAPE '\\'" for _ in keywords)
+        params = [_like_pattern(k) for k in keywords]
+        not_clauses: list[str] = []
+        for keyword in exclude_keywords or []:
+            not_clauses.append("title NOT LIKE ? ESCAPE '\\'")
+            params.append(_like_pattern(keyword))
+        excluded_sql = f" AND ({' AND '.join(not_clauses)})" if not_clauses else ""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT news_id, trade_date, title, source FROM news "
+                f"WHERE ({clauses}){excluded_sql} "
+                "ORDER BY trade_date DESC, news_id DESC LIMIT ?",
+                params + [limit],
+            ).fetchall()
+        return [
+            {"id": row[0], "date": row[1], "title": row[2], "source": row[3] or None}
+            for row in rows
+        ]
+
     def meta(self) -> dict[str, Any]:
         snapshot = self.status_snapshot()
         meta = {

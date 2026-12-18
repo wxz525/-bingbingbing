@@ -112,6 +112,7 @@ def app(tmp_path, monkeypatch):
         futures_db_path=futures_db,
         indicator_db_path=indicator_db,
         calendar_db_path=calendar_db,
+        annotation_db_path=tmp_path / "annotation.db",
         twitter_db_path=twitter_db,
         wechat_db_path=wechat_db,
         state_db_path=tmp_path / "state.db",

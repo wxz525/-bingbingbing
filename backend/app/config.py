@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     news_index_dir: str = ""
     indicator_db_path_override: str = Field(default="", alias="INDICATOR_DB_PATH")
     calendar_db_path_override: str = Field(default="", alias="CALENDAR_DB_PATH")
+    annotation_db_path_override: str = Field(default="", alias="ANNOTATION_DB_PATH")
     twitter_db_path_override: str = Field(default="", alias="TWITTER_DB_PATH")
     wechat_db_path_override: str = Field(default="", alias="WECHAT_DB_PATH")
     futures_db_path_override: str = Field(default="", alias="FUTURES_DB_PATH")
@@ -51,6 +52,12 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_issuer: str = "fund-archive-api"
     access_token_expire_minutes: int = Field(default=120, ge=1, le=10080)
+
+    # ----- 内部工具开关（客户/生产默认关闭） -----
+    # 宏观事件人工标注属内部研发/投研工具：默认不注册路由、不暴露入口。
+    # 仅内部环境显式设置 INTERNAL_ANNOTATION_ENABLED=true 时开放（仍需 analyst/admin 角色）。
+    # 关闭只影响接口与入口，不删除 annotation.db 中的标注、审核历史与模型产物。
+    internal_annotation_enabled: bool = False
 
     # ----- 限流（令牌桶，按用户或客户端 IP） -----
     rate_limit_enabled: bool = True
@@ -129,6 +136,10 @@ class Settings(BaseSettings):
     @property
     def calendar_db_path(self) -> Path:
         return self._resolve_db_path(self.calendar_db_path_override, "calendar")
+
+    @property
+    def annotation_db_path(self) -> Path:
+        return self._resolve_db_path(self.annotation_db_path_override, "annotation")
 
     @property
     def twitter_db_path(self) -> Path:

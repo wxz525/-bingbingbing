@@ -268,6 +268,14 @@ class CalendarRepository:
             rows = connection.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
 
+    def get_event(self, event_id: str) -> dict | None:
+        """按稳定 event_id 精确查询单个日历事件；不存在返回 None。"""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM event_calendar WHERE event_id = ?", (event_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
     def count_events(
         self,
         start: str | None = None,

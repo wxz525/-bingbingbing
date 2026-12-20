@@ -107,10 +107,10 @@
 .finance-ui .app-nav__item { color: var(--text-secondary); }
 .finance-ui .app-nav__item--active { color: var(--text-primary); }
 .quotes-page .markets-nav__search { position: relative; }
-.quotes-page .markets-nav__search svg { position: absolute; top: 50%; transform: translateY(-50%); left: 19px; color: var(--text-muted); }
+.quotes-page .markets-nav__search svg { position: absolute; top: 50%; transform: translateY(-50%); left: 13px; color: var(--text-muted); width: 15px; height: 15px; }
 .quotes-page .markets-nav .markets-nav__input {
-  padding-left: 40px; height: clamp(38px,3.4vw,54px); font-size: clamp(14px,1.25vw,20px);
-  background: var(--glass); border: 1px solid var(--rim); border-radius: 15px; color: inherit;
+  padding-left: 32px; height: clamp(28px,2.3vw,34px); font-size: clamp(12px,1.05vw,16px);
+  background: var(--glass); border: 1px solid var(--rim); border-radius: 10px; color: inherit;
 }
 .quotes-page input::placeholder { color: var(--text-muted); }
 .quotes-page .list-filter { align-items: center; padding: 14px 6px 8px; }
@@ -147,19 +147,6 @@
 .quotes-page .favorite { margin: 0; color: var(--text-muted); }
 .quotes-page .favorite svg { width: 1.3em; height: 1.3em; }
 .quotes-page .sample-note { color: var(--text-muted); font-size: 12px; }
-.quotes-page .quote-tools {
-  display: flex; align-items: center; position: relative; color: var(--text-muted);
-  background: var(--glass); border: 1px solid var(--rim); border-radius: 20px;
-  box-shadow: 0 4px 16px #15152117,inset 0 1px 9px #ffffff12;
-}
-.quotes-page .quote-tools :is(button,summary) {
-  border: none; display: grid; place-items: center; background: transparent; color: inherit;
-  cursor: pointer; width: clamp(38px,4vw,62px); height: clamp(34px,3.2vw,50px); list-style: none;
-}
-.quotes-page .quote-tools details button,.quotes-page .quote-tools [role=status] {
-  position: absolute; top: 110%; right: 0; z-index: 5; width: max-content; padding: 6px 14px;
-  background: var(--bg-page); border: 1px solid var(--border); border-radius: 10px;
-}
 .quotes-page .market-state .chip.chip--range { color: var(--text-secondary); border-radius: 24px; }
 .quotes-page .market-state .chip.chip--active { color: #821e22; background: #ff535312; }
 [data-theme=black] .quotes-page .market-state .chip.chip--active {
@@ -169,7 +156,6 @@
 [data-theme=black] .quotes-page .area-top { stop-opacity: .32; }
 .quotes-page .state-chart__line { stroke-width: 1.55; vector-effect: non-scaling-stroke; }
 .quotes-page .state-chart__tick { font-size: 13px; }
-.quotes-page .market-state .aux-item { border-top: 1px solid var(--border); padding: 1.15vw .65vw; }
 .quotes-page .market-state .aux-item__label { color: var(--text-secondary); }
 .quotes-page .market-state .aux-item__value { margin: 0; font-weight: 400; }
 @media (min-width: 961px) {
@@ -187,7 +173,12 @@
   .quotes-page .overview__error { margin-left: var(--rail); }
   .quotes-page .overview .markets-nav {
     position: fixed; top: 0; left: 0; width: var(--rail); height: 100dvh;
-    padding: max(64px,6vw) .7vw 0; background: var(--wash); border-right: 1px solid var(--rim);
+    padding: max(64px,6vw) .7vw 0; background: var(--wash); border-right: 0;
+  }
+  /* 所有金融页共用同一根整屏分隔线：从屏幕顶端贯穿顶栏到底部 */
+  .finance-ui::after {
+    content: ""; position: fixed; top: 0; bottom: 0; left: calc(var(--rail) - 1px);
+    width: 1px; background: var(--rim); z-index: 19; pointer-events: none;
   }
   .quotes-page .markets-nav__search { margin-inline: .5vw; }
   .quotes-page .workspace { padding: 3vw 1.55vw 0 var(--inset); }
@@ -196,17 +187,13 @@
   .quotes-page .market-state .market-state__primary { gap: 2vw; align-items: center; }
   .quotes-page .quote-price { font-size: clamp(38px,3.6vw,60px); font-weight: 400; letter-spacing: -.03em; }
   .quotes-page .market-state .market-state__metric { font-size: clamp(17px,1.55vw,26px); }
-  .quotes-page .market-state__caption { font-size: clamp(14px,1.3vw,21px); }
   .quotes-page .market-state .market-state__metrics { margin: 1vw 0 1.95vw; }
   .quotes-page .market-state .market-state__ranges { gap: 1.15vw; margin-left: -.55vw; }
   .quotes-page .market-state .chip.chip--range { font-size: clamp(13px,1.05vw,18px); min-width: 5.4vw; padding: .45vw 1vw; }
   .quotes-page .market-state .market-state__chart { margin: 1.8vw 0 2vw -.45vw; }
-  .quotes-page .market-state .market-state__aux { margin-right: 2.6vw; gap: 0 8%; }
-  .quotes-page .market-state .aux-item__label { font-size: clamp(15px,1.36vw,23px); }
-  .quotes-page .market-state .aux-item__value { font-size: clamp(18px,1.7vw,28px); }
-  [data-theme=black] .quotes-page .market-state__aux { position: relative; }
-  [data-theme=black] .quotes-page .market-state__aux::before { content:""; position:absolute; left:50%; inset-block:10%; border-left:1px solid var(--border); }
-  [data-theme=black] .quotes-page .market-state .aux-item { border: 0; padding-block: .6vw; }
+  .quotes-page .market-state .market-state__aux { gap: 4px 22px; }
+  .quotes-page .market-state .aux-item__label { font-size: clamp(13px,1.05vw,16px); }
+  .quotes-page .market-state .aux-item__value { font-size: clamp(17px,1.55vw,26px); }
 }
 @media (max-width: 960px) {
   .quotes-page .overview .markets-nav { background: var(--wash); border-radius: 12px; }
@@ -218,7 +205,6 @@
   .quotes-page .state-chart__tick { font-size: 21px; }
   .quotes-page .market-state .market-state__ranges { gap: 1px; }
   .quotes-page .market-state .market-state__title { font-size: 21px; }
-  .quotes-page .market-state .aux-item { padding-block: 10px; }
 }
 .quotes-page .market-state .favorite { font-size: clamp(16px,1.5vw,25px); }
 @media (min-width:961px) {

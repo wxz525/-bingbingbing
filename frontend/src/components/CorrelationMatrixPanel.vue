@@ -640,21 +640,31 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 
 .matrix__head--active,
 .matrix__row-label--active {
-  color: var(--select-text);
+  color: var(--text-primary);
   font-weight: 700;
 }
 
 .matrix__head--active {
-  background: var(--select-bg);
+  background: rgba(110, 135, 190, 0.14);
   border-radius: 4px;
-  box-shadow: inset 0 -2px 0 var(--select-border);
+  box-shadow: inset 0 -2px 0 rgba(110, 135, 190, 0.55);
 }
 
 .matrix__row-label--active {
   padding-left: 6px;
   border-radius: 4px;
-  background: var(--select-bg);
-  box-shadow: inset 2px 0 0 var(--select-border);
+  background: rgba(110, 135, 190, 0.14);
+  box-shadow: inset 2px 0 0 rgba(110, 135, 190, 0.55);
+}
+
+[data-theme='black'] .matrix__head--active {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 -2px 0 rgba(255, 255, 255, 0.35);
+}
+
+[data-theme='black'] .matrix__row-label--active {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.35);
 }
 
 .matrix-panel__focus {
@@ -664,15 +674,21 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
   gap: 6px 12px;
   margin-bottom: 12px;
   padding: 8px 12px;
-  border: 1px solid var(--select-border);
+  border: 1px solid rgba(110, 135, 190, 0.3);
   border-radius: var(--radius-control);
-  background: var(--select-bg);
-  box-shadow: inset 0 0 0 1px var(--select-ring);
+  background: rgba(110, 135, 190, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+[data-theme='black'] .matrix-panel__focus {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
 .matrix-panel__focus-label {
   font-size: var(--fs-aux);
-  color: var(--select-text);
+  color: var(--text-secondary);
   font-weight: 600;
 }
 
@@ -685,7 +701,7 @@ const sampleCount = computed(() => (aligned.value ? aligned.value.dates.length :
 .matrix-panel__focus-value {
   font-size: var(--fs-body);
   font-weight: 700;
-  color: var(--select-text);
+  color: var(--text-primary);
 }
 
 .matrix-panel__focus-hint {

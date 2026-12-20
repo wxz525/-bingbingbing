@@ -83,11 +83,6 @@ function onAssetChange(name: string): void {
   syncUrl('replace')
 }
 
-function openAsset(name: string): void {
-  monitorAsset.value = name
-  go('monitor')
-}
-
 function openResearch(key: string | null): void {
   researchKey.value = key
   go('research')
@@ -193,7 +188,6 @@ onBeforeUnmount(() => {
     <main class="app-main">
       <section v-if="mountedSections.includes('overview')" v-show="activeSection === 'overview'">
         <MarketOverviewView
-          @open-asset="openAsset"
           @open-section="openSection"
           @open-risk="openRisk"
           @open-correlation="openCorrelation"

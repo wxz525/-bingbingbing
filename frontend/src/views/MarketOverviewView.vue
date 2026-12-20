@@ -17,7 +17,6 @@ import {
 } from '@/utils/marketOverview'
 
 const emit = defineEmits<{
-  (event: 'open-asset', name: string): void
   (event: 'open-section', section: 'monitor' | 'macro' | 'research' | 'portfolio'): void
   (event: 'open-risk'): void
   (event: 'open-correlation'): void
@@ -92,18 +91,10 @@ function toggleFavorite() {
 }
 const sampleMode = import.meta.env.VITE_SAMPLE_DATA === 'true'
 const searchInput = ref<HTMLInputElement>()
-const copied = ref('')
 function browseAssets() {
   favoritesOnly.value = false
   navQuery.value = ''
   searchInput.value?.focus()
-}
-async function copyQuote() {
-  try {
-    await navigator.clipboard.writeText([sampleMode ? '模拟数据' : '', stateAsset.value, quote.value.code, quote.value.latest, rangeOption.value.label, stateHeadline.value].filter(Boolean).join(' '))
-    copied.value = '行情已复制'
-  } catch { copied.value = '未能复制行情' }
-  window.setTimeout(() => { copied.value = '' }, 2200)
 }
 const navQuery = ref('')
 
@@ -640,15 +631,22 @@ function macroFactText(event: CalendarEvent): string {
               </h1>
               <small v-if="sampleMode" class="sample-note">模拟数据 · 本地联调</small>
             </div>
-            <div class="quote-tools">
-              <button type="button" title="复制行情" aria-label="复制行情" @click="copyQuote">
-                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8 10.5 7-4m-7 7 7 4"/></svg>
-              </button>
-              <details>
-                <summary aria-label="更多操作">•••</summary>
-                <button type="button" @click="emit('open-asset', stateAsset)">进入市场监控</button>
-              </details>
-              <span v-if="copied" role="status">{{ copied }}</span>
+            <div class="market-state__aux" :aria-label="stateTrendLabel">
+
+              <div class="aux-item">
+                <span class="aux-item__label">20 日年化波动</span>
+                <span class="aux-item__value">
+                  {{ currentVol === null ? '--' : `${(currentVol * 100).toFixed(1)}%` }}
+                </span>
+              </div>
+              <div class="aux-item">
+                <span class="aux-item__label">波动分位</span>
+                <span class="aux-item__value">
+                  {{ volPercentile === null ? '--' : `${volPercentile.toFixed(0)}%` }}
+                </span>
+              </div>
+              <div class="aux-item"><span class="aux-item__label">区间最高</span><span class="aux-item__value">{{ quote.high }}</span></div>
+              <div class="aux-item"><span class="aux-item__label">区间最低</span><span class="aux-item__value">{{ quote.low }}</span></div>
             </div>
           </div>
 
@@ -658,7 +656,6 @@ function macroFactText(event: CalendarEvent): string {
               <span class="market-state__metric" :class="(stateStats?.changePct ?? 0) >= 0 ? 'is-up' : 'is-down'">
                 {{ stateHeadline }}
               </span>
-              <span class="market-state__caption">{{ stateRange === '1y' ? '过去一年' : rangeOption.label + '区间涨跌幅' }}</span>
             </div>
           </div>
           <div class="market-state__controls">
@@ -702,23 +699,6 @@ function macroFactText(event: CalendarEvent): string {
               </div>
             </template>
           </div>
-            <div class="market-state__aux" :aria-label="stateTrendLabel">
-
-              <div class="aux-item">
-                <span class="aux-item__label">20 日年化波动</span>
-                <span class="aux-item__value">
-                  {{ currentVol === null ? '--' : `${(currentVol * 100).toFixed(1)}%` }}
-                </span>
-              </div>
-              <div class="aux-item">
-                <span class="aux-item__label">波动分位</span>
-                <span class="aux-item__value">
-                  {{ volPercentile === null ? '--' : `${volPercentile.toFixed(0)}%` }}
-                </span>
-              </div>
-              <div class="aux-item"><span class="aux-item__label">区间最高</span><span class="aux-item__value">{{ quote.high }}</span></div>
-              <div class="aux-item"><span class="aux-item__label">区间最低</span><span class="aux-item__value">{{ quote.low }}</span></div>
-            </div>
         </section>
 
 
@@ -820,7 +800,7 @@ function macroFactText(event: CalendarEvent): string {
 }
 
 .markets-nav__search {
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1037,30 +1017,27 @@ function macroFactText(event: CalendarEvent): string {
   line-height: 1.05;
 }
 
-.market-state__caption {
-  font-size: var(--fs-aux);
-  color: var(--text-muted);
-}
-
 .market-state__aux {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 200px));
+  gap: 6px 28px;
 }
 
 .aux-item {
   display: flex;
-  flex-direction: column;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
 }
 
 .aux-item__label {
-  font-size: var(--fs-aux);
+  font-size: 14px;
   color: var(--text-muted);
 }
 
 .aux-item__value {
-  font-size: var(--fs-small);
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 500;
   color: var(--text-primary);
 }
 
@@ -1277,7 +1254,7 @@ function macroFactText(event: CalendarEvent): string {
   padding: 14px 12px 0 0;
 }
 .markets-nav .markets-nav__search { border: 0; padding: 6px; }
-.markets-nav .markets-nav__input { background: var(--bg-panel); border: 0; height: 36px; padding-inline: 12px; }
+.markets-nav .markets-nav__input { background: var(--bg-panel); border: 0; height: 30px; padding-inline: 12px; }
 .list-filter { display: flex; gap: 6px; padding: 6px; }
 .favorite,.list-filter button {
   border: 0;
@@ -1331,15 +1308,6 @@ function macroFactText(event: CalendarEvent): string {
 }
 .overview .chip.chip--active { background: var(--bg-hover); color: var(--text-primary); }
 .market-state .market-state__chart { padding: 0; margin: 18px 16px; }
-.market-state .market-state__aux {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px 8%;
-  padding: 10px 20px 24px;
-}
-.market-state .aux-item { flex-direction: row; justify-content: space-between; align-items: baseline; }
-.market-state .aux-item__value { font-size: 16px; font-weight: 500; }
-.market-state .aux-item__label { font-size: 14px; }
 .workspace .watchbar { border-top: 1px solid var(--border); }
 .workspace .watchbar { display: grid; position: static; grid-template-columns: 1fr 1fr; max-height: none; }
 @media (max-width: 760px) {

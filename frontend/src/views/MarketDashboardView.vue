@@ -21,6 +21,13 @@ import type {
   MarketSeries,
 } from '@/types/market'
 import { isAbortError } from '@/utils/format'
+import {
+  captureSvgImage,
+  exportMarketReportDocx,
+  exportMarketReportPdf,
+  type MarketReportPayload,
+  type ReportMetric,
+} from '@/utils/marketReport'
 import { MARKET_CATEGORY_ORDER } from '@/utils/marketOverview'
 
 type RangeKey = '1m' | '3m' | '1y' | '3y' | 'all'
@@ -429,6 +436,97 @@ async function copyQuote(): Promise<void> {
   }
 }
 
+const chartWrap = ref<HTMLElement | null>(null)
+const quadrantWrap = ref<HTMLElement | null>(null)
+const exporting = ref(false)
+
+/** 图表栅格化背景取容器底色，深色主题下导出的图表保持原观感。 */
+function containerBackground(element: HTMLElement | null): string {
+  if (!element) {
+    return '#ffffff'
+  }
+  const color = window.getComputedStyle(element).backgroundColor
+  return color && color !== 'rgba(0, 0, 0, 0)' ? color : '#ffffff'
+}
+
+async function buildReportPayload(): Promise<MarketReportPayload | null> {
+  const asset = selectedAsset.value
+  const current = stats.value
+  if (!asset || !current) {
+    return null
+  }
+  const isYield = current.isYield
+  const fieldLabel = isYield ? '收益率' : '收盘价'
+  const metrics: ReportMetric[] = [
+    {
+      label: isYield ? '最新收益率' : '最新值',
+      value: formatValue(current.latest, isYield),
+      hint: current.lastDate,
+    },
+    { label: '区间涨跌', value: current.changeText, hint: `${current.firstDate} 起` },
+    { label: '区间最高', value: formatValue(current.max, isYield), hint: `${current.count} 个样本` },
+    {
+      label: '区间最低',
+      value: formatValue(current.min, isYield),
+      hint: `${asset.start_date ?? '--'} 至 ${asset.end_date ?? '--'}`,
+    },
+    { label: 'Wind 代码', value: asset.wind_code ?? '--', hint: `${asset.category} · ${fieldLabel}` },
+    {
+      label: '历史数据条数',
+      value: `${asset.row_count ?? '--'}`,
+      hint: `当前区间 ${current.count} 个交易日`,
+    },
+    ...extraCards.value.map((card) => ({ label: card.label, value: card.value, hint: card.hint })),
+  ]
+  const [chart, quadrant] = await Promise.all([
+    captureSvgImage(chartWrap.value?.querySelector('svg'), containerBackground(chartWrap.value)),
+    captureSvgImage(
+      quadrantWrap.value?.querySelector('svg'),
+      containerBackground(quadrantWrap.value),
+    ),
+  ])
+  return {
+    title: `${asset.name}${asset.wind_code ? `（${asset.wind_code}）` : ''}`,
+    subtitle: `${asset.category} · ${fieldLabel} · ${rangeLabel.value}`,
+    period: rangeLabel.value,
+    metrics,
+    chart,
+    quadrant,
+    note: isYield
+      ? '收益率类指标口径：区间涨跌按收益率差值以 bp 计，波动率按日变动标准差年化。'
+      : '指标口径：区间涨跌基于所选区间首末收盘价；年化指标按 252 个交易日换算；最大回撤基于区间内日频收盘价。',
+    generatedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+  }
+}
+
+async function onExport(command: string): Promise<void> {
+  const asset = selectedAsset.value
+  if (!asset || exporting.value) {
+    return
+  }
+  exporting.value = true
+  const tip = ElMessage({ message: '正在生成报告…', duration: 0 })
+  try {
+    const payload = await buildReportPayload()
+    if (!payload) {
+      return
+    }
+    const suffix = payload.metrics[0]?.hint ? `-${payload.metrics[0].hint}` : ''
+    const filename = `${asset.name}-行情报告${suffix}`
+    if (command === 'pdf') {
+      await exportMarketReportPdf(payload, `${filename}.pdf`)
+    } else {
+      await exportMarketReportDocx(payload, `${filename}.docx`)
+    }
+    ElMessage.success('报告已导出')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '报告导出失败')
+  } finally {
+    tip.close()
+    exporting.value = false
+  }
+}
+
 async function loadAssets(): Promise<void> {
   assetLoading.value = true
   errorMessage.value = ''
@@ -772,28 +870,60 @@ onMounted(() => {
             </el-radio-button>
           </el-radio-group>
 
-          <button
-            v-if="viewMode === 'single' && stats"
-            type="button"
-            class="market-view__copy"
-            title="复制资产名称、点数、涨跌与计算指标"
-            @click="copyQuote"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"
+          <div v-if="viewMode === 'single' && stats" class="market-view__actions">
+            <button
+              type="button"
+              class="market-view__icon"
+              title="复制行情"
+              aria-label="复制行情"
+              @click="copyQuote"
             >
-              <rect x="9" y="9" width="11" height="11" rx="2" />
-              <path d="M15 5.5A2 2 0 0 0 13 3.5H5.5A2 2 0 0 0 3.5 5.5V13a2 2 0 0 0 2 1.9" />
-            </svg>
-            复制行情
-          </button>
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="butt"
+                stroke-linejoin="miter"
+              >
+                <rect x="9" y="9" width="11" height="11" />
+                <path d="M15 4H4v11h5" />
+              </svg>
+            </button>
+
+            <el-dropdown trigger="click" :disabled="exporting" @command="onExport">
+              <button
+                type="button"
+                class="market-view__icon"
+                title="导出报告（PDF / Word）"
+                aria-label="导出报告"
+                :disabled="exporting"
+              >
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="butt"
+                  stroke-linejoin="miter"
+                >
+                  <path d="M5 3.5h9l5 5v12H5z" />
+                  <path d="M14 3.5v5h5" />
+                  <path d="M9 13h6M9 16.5h4" />
+                </svg>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="pdf">导出 PDF 报告</el-dropdown-item>
+                  <el-dropdown-item command="docx">导出 Word（DOCX）报告</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
         </div>
       </div>
 
@@ -849,7 +979,7 @@ onMounted(() => {
       />
 
       <template v-if="viewMode === 'single'">
-        <div v-loading="loading" class="market-view__chart">
+        <div ref="chartWrap" v-loading="loading" class="market-view__chart">
           <MarketLineChart
             v-if="visiblePoints.length"
             :points="visiblePoints"
@@ -863,13 +993,15 @@ onMounted(() => {
           />
         </div>
 
-        <StateQuadrantPanel
-          v-if="visiblePoints.length > 60"
-          :points="visiblePoints"
-          :asset-name="selectedAsset?.name ?? ''"
-          :range-label="rangeLabel"
-          :field="series?.field ?? 'close'"
-        />
+        <div ref="quadrantWrap">
+          <StateQuadrantPanel
+            v-if="visiblePoints.length > 60"
+            :points="visiblePoints"
+            :asset-name="selectedAsset?.name ?? ''"
+            :range-label="rangeLabel"
+            :field="series?.field ?? 'close'"
+          />
+        </div>
       </template>
 
       <template v-else-if="viewMode === 'compare'">
@@ -1082,26 +1214,33 @@ onMounted(() => {
   color: var(--text-muted);
 }
 
-.market-view__copy {
-  display: inline-flex;
+.market-view__actions {
+  display: flex;
   align-items: center;
   gap: 6px;
   margin-left: auto;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg-panel-2);
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.market-view__copy:hover {
-  border-color: var(--border-strong);
+.market-view__icon {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.market-view__icon:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.market-view__icon:disabled {
+  color: var(--text-faint);
+  cursor: progress;
 }
 
 .market-view__title {

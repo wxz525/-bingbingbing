@@ -84,16 +84,17 @@
   }
   .finance-ui:not(.quotes-page)::before {
     content:""; position:fixed; inset:0 auto 0 0; width:var(--rail);
-    background:var(--wash); border-right:1px solid var(--rim); pointer-events:none;
+    background:var(--wash); pointer-events:none;
   }
   .finance-ui:not(.quotes-page) .app-main {
     margin-left:var(--rail); padding:2.25vw var(--inset) 64px 2.25vw;
   }
   .finance-ui:not(.quotes-page) .app-main > section { padding:0; }
   .finance-ui .app-main .section-switch {
-    position:fixed; top:var(--nav-top); left:0; z-index:4; width:var(--rail);
-    max-height:calc(100dvh - var(--nav-top)); overflow-y:auto;
-    flex-flow:column nowrap; padding:0 .85vw 8px; gap:4px;
+    position:fixed; top:0; left:0; z-index:4; width:var(--rail); height:100dvh;
+    padding:calc(var(--nav-top) + 6px) .85vw 14px;
+    overflow-y:auto;
+    flex-flow:column nowrap; gap:4px;
   }
   .finance-ui .app-main .section-switch > button {
     height:var(--nav-height); padding:10px 1.2vw; width:100%;
@@ -107,7 +108,7 @@
   }
   .finance-ui .app-main :is(.market-view__aside,.news-filters__sentiment) {
     position:fixed; z-index:3; top:calc(var(--nav-top) + 2 * var(--nav-height) + 18px);
-    left:1vw; bottom:12px; width:calc(var(--rail) - 2vw); overflow:auto;
+    left:1vw; bottom:0; width:calc(var(--rail) - 2vw); overflow:auto;
     border:0; border-top:1px solid var(--rim); border-radius:0; padding:18px 4px 0;
     background:none; box-shadow:none; scrollbar-width:thin;
   }
@@ -304,7 +305,7 @@
 @media (min-width:961px) {
   .finance-ui .app-main .research { --nav-height:64px; }
   .finance-ui .app-main .research :is(.asset-picker,.ratio-panel__nav) {
-    position:fixed; left:1vw; width:calc(var(--rail) - 2vw); bottom:12px; z-index:3;
+    position:fixed; left:1vw; width:calc(var(--rail) - 2vw); bottom:0; z-index:3;
     top:calc(var(--nav-top) + 4 * var(--nav-height) + 26px);
     border:0; border-top:1px solid var(--rim); border-radius:0; background:none;
     padding:12px 3px 0; overflow:auto; max-height:none; scrollbar-width:thin;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 
 import {
   getMarketCompare,
@@ -394,6 +395,40 @@ function formatValue(value: number, isYield: boolean): string {
   return value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
+/** 生成可直接粘贴到聊天工具的分享文本：资产、点数、涨跌与计算指标。 */
+function buildQuoteText(): string {
+  const asset = selectedAsset.value
+  const current = stats.value
+  if (!asset || !current) {
+    return ''
+  }
+  const isYield = current.isYield
+  const lines = [
+    `${asset.name}${asset.wind_code ? `（${asset.wind_code}）` : ''}`,
+    `最新${isYield ? '收益率' : '收盘价'}：${formatValue(current.latest, isYield)}（${current.lastDate}）`,
+    `区间涨跌：${current.changeText}（${rangeLabel.value}，${current.firstDate} 起）`,
+    `区间最高 / 最低：${formatValue(current.max, isYield)} / ${formatValue(current.min, isYield)}（${current.count} 个样本）`,
+    `数据区间：${asset.start_date ?? '--'} 至 ${asset.end_date ?? '--'}，共 ${asset.row_count ?? '--'} 条`,
+  ]
+  for (const card of extraCards.value) {
+    lines.push(`${card.label}：${card.value}${card.hint ? `（${card.hint}）` : ''}`)
+  }
+  return lines.join('\n')
+}
+
+async function copyQuote(): Promise<void> {
+  const text = buildQuoteText()
+  if (!text) {
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success('行情已复制')
+  } catch {
+    ElMessage.error('复制失败，请检查浏览器的剪贴板权限')
+  }
+}
+
 async function loadAssets(): Promise<void> {
   assetLoading.value = true
   errorMessage.value = ''
@@ -736,6 +771,29 @@ onMounted(() => {
               {{ option.label }}
             </el-radio-button>
           </el-radio-group>
+
+          <button
+            v-if="viewMode === 'single' && stats"
+            type="button"
+            class="market-view__copy"
+            title="复制资产名称、点数、涨跌与计算指标"
+            @click="copyQuote"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="9" y="9" width="11" height="11" rx="2" />
+              <path d="M15 5.5A2 2 0 0 0 13 3.5H5.5A2 2 0 0 0 3.5 5.5V13a2 2 0 0 0 2 1.9" />
+            </svg>
+            复制行情
+          </button>
         </div>
       </div>
 
@@ -1022,6 +1080,28 @@ onMounted(() => {
   margin: 0;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.market-view__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-panel-2);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.market-view__copy:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .market-view__title {

@@ -250,7 +250,7 @@ onBeforeUnmount(() => {
   max-width: 1680px;
   margin: 0 auto;
   padding: 0 var(--space-page-x);
-  height: 76px;
+  height: 64px;
 }
 
 .brand {

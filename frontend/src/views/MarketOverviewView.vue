@@ -2,9 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 
 import { getCalendarEvents } from '@/api/calendar'
-import { getMarketRanking, getMarketSeries, listMarketAssets } from '@/api/market'
+import { getMarketSeries, listMarketAssets } from '@/api/market'
 import type { CalendarEvent } from '@/types/calendar'
-import type { MarketAsset, MarketRankingItem, MarketSeries } from '@/types/market'
+import type { MarketAsset, MarketSeries } from '@/types/market'
 import { isAbortError } from '@/utils/format'
 import {
   annualizedVolatility,
@@ -30,14 +30,6 @@ const emit = defineEmits<{
 // 左侧资产导航的分类顺序（与行情走势左侧列表共用同一常量）
 const CATEGORY_ORDER = MARKET_CATEGORY_ORDER
 
-// GLOBAL MARKETS 表格的四个切换标签 → 对应分类集合
-const TABLE_TABS: { key: 'equity' | 'commodities' | 'fx' | 'rates'; label: string; categories: string[] }[] = [
-  { key: 'equity', label: '权益', categories: ['中国权益', '全球权益'] },
-  { key: 'commodities', label: '大宗商品', categories: ['大宗商品'] },
-  { key: 'fx', label: '外汇', categories: ['外汇'] },
-  { key: 'rates', label: '债券收益率', categories: ['全球债券'] },
-]
-
 // 市场状态核心图表的研究资产（有充分历史序列）
 const STATE_ASSETS = ['沪深300', '中证500', '创业板指', '恒生指数', '标普500', '纳斯达克100']
 
@@ -59,12 +51,28 @@ const RANGE_OPTIONS: { key: RangeKey; label: string; days: number | null }[] = [
 
 const assets = ref<MarketAsset[]>([])
 const seriesMap = shallowRef<Record<string, MarketSeries>>({})
-const ranking = ref<MarketRankingItem[]>([])
 const macroEvents = ref<CalendarEvent[]>([])
 
 const stateAsset = ref('沪深300')
 const stateRange = ref<RangeKey>('1y')
-const activeTableTab = ref<'equity' | 'commodities' | 'fx' | 'rates'>('equity')
+
+type SidebarRange = '1d' | '3m' | '1y'
+const SIDEBAR_RANGES: { key: SidebarRange; label: string }[] = [
+  { key: '1d', label: '日' },
+  { key: '3m', label: '3月' },
+  { key: '1y', label: '1年' },
+]
+const sidebarRange = ref<SidebarRange>('1d')
+const sidebarRangeLabel = computed(
+  () => SIDEBAR_RANGES.find((item) => item.key === sidebarRange.value)?.label ?? '日',
+)
+
+/** 点击侧栏百分比：全局在 日 → 3月 → 1年 之间循环 */
+function cycleSidebarRange(): void {
+  const index = SIDEBAR_RANGES.findIndex((item) => item.key === sidebarRange.value)
+  sidebarRange.value = SIDEBAR_RANGES[(index + 1) % SIDEBAR_RANGES.length].key
+}
+
 const favoriteKey = 'wanhui-market-favorites'
 function readFavorites(): string[] {
   try {
@@ -194,15 +202,6 @@ async function loadAll(): Promise<void> {
 }
 
 async function loadSecondary(signal: AbortSignal): Promise<void> {
-  try {
-    const response = await getMarketRanking(31, signal)
-    ranking.value = response.items
-  } catch (error) {
-    if (!isAbortError(error)) {
-      ranking.value = []
-    }
-  }
-
   void loadMacroEvents(signal)
 }
 
@@ -251,27 +250,33 @@ function toneOf(value: number): 'up' | 'down' | 'flat' {
   return value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 }
 
+/** 侧栏迷你折线：把最近若干个收盘值归一化到 54×18 的视口 */
+function sparkPoints(values: number[]): string {
+  if (values.length < 2) return ''
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const span = max - min || 1
+  const width = 54
+  const height = 18
+  const pad = 2
+  return values
+    .map((value, index) => {
+      const x = pad + (index / (values.length - 1)) * (width - pad * 2)
+      const y = height - pad - ((value - min) / span) * (height - pad * 2)
+      return `${x.toFixed(1)},${y.toFixed(1)}`
+    })
+    .join(' ')
+}
+
+function sparkColor(tone: 'up' | 'down' | 'flat'): string {
+  if (tone === 'up') return 'var(--up)'
+  if (tone === 'down') return 'var(--down)'
+  return 'var(--text-faint)'
+}
+
 /* ------------------------------------------------------------------ *
  * 涨跌幅与收益率 bp 指标
  * ------------------------------------------------------------------ */
-
-const rankingMap = computed<Record<string, number>>(() => {
-  const map: Record<string, number> = {}
-  for (const item of ranking.value) {
-    map[item.name] = item.return_rate
-  }
-  return map
-})
-
-/** 国债收益率资产的变化量（bp），用最近两个有效点位之差 */
-function yieldBp(name: string): number | null {
-  const points = seriesPoints(name)
-  if (points.length < 2) {
-    return null
-  }
-  const delta = points[points.length - 1][1] - points[points.length - 2][1]
-  return delta * 100
-}
 
 interface NavAsset {
   code: string | null
@@ -281,6 +286,8 @@ interface NavAsset {
   field: string
   metric: string
   tone: 'up' | 'down' | 'flat' | 'neutral'
+  spark: number[]
+  sparkTone: 'up' | 'down' | 'flat'
 }
 
 /** 左侧导航分组：按分类，每个资产带一个代表性指标（涨跌幅或收益率 bp） */
@@ -297,20 +304,37 @@ const navGroups = computed<{ category: string; items: NavAsset[] }[]>(() => {
       .map((asset) => {
         const history = seriesPoints(asset.name)
         const latest = quoteText(asset.name, history[history.length - 1]?.[1])
+        const rangeDays = sidebarRange.value === '1y' ? 366 : sidebarRange.value === '3m' ? 92 : 0
+        const rateWindow = rangeDays ? sliceByDays(history, rangeDays) : history.slice(-2)
+        const spark = (rangeDays ? rateWindow : history.slice(-63)).map((point) => point[1])
         const isYield = asset.field === 'yield'
         if (isYield) {
-          const bp = yieldBp(asset.name)
+          const delta = rateWindow.length < 2
+            ? null
+            : (rateWindow[rateWindow.length - 1][1] - rateWindow[0][1]) * 100
+          const percent = rateWindow.length < 2 || rateWindow[0][1] === 0
+            ? undefined
+            : rateWindow[rateWindow.length - 1][1] / rateWindow[0][1] - 1
+          // 日口径用 bp（利率的日常表达）；3月/1年用百分比，与主图区间涨跌幅一致
+          const useBp = sidebarRange.value === '1d'
+          const trend = useBp ? delta : (percent ?? null)
           return {
             name: asset.name,
             category: asset.category,
             field: asset.field,
             code: asset.wind_code,
             latest,
-            metric: bp === null ? '--' : `${bp >= 0 ? '+' : ''}${bp.toFixed(1)} bp`,
-            tone: 'neutral' as const,
+            metric: useBp
+              ? (delta === null ? '--' : `${delta >= 0 ? '+' : ''}${delta.toFixed(1)} bp`)
+              : (percent === undefined ? '--' : formatPercent(percent, 2)),
+            tone: useBp || trend === null ? 'neutral' as const : toneOf(trend),
+            spark,
+            sparkTone: trend === null ? 'flat' as const : toneOf(trend),
           }
         }
-        const rate = rankingMap.value[asset.name]
+        const rate = rateWindow.length < 2 || rateWindow[0][1] === 0
+          ? undefined
+          : rateWindow[rateWindow.length - 1][1] / rateWindow[0][1] - 1
         return {
           name: asset.name,
           category: asset.category,
@@ -319,6 +343,8 @@ const navGroups = computed<{ category: string; items: NavAsset[] }[]>(() => {
           latest,
           metric: rate === undefined ? '--' : formatPercent(rate, 2),
           tone: rate === undefined ? 'flat' : toneOf(rate),
+          spark,
+          sparkTone: rate === undefined ? 'flat' as const : toneOf(rate),
         }
       })
     if (items.length) {
@@ -335,63 +361,6 @@ function selectAsset(name: string): void {
     pendingNames.value = [name, ...pendingNames.value.filter(item => item !== name)]
   }
 }
-
-/* ------------------------------------------------------------------ *
- * GLOBAL MARKETS 表格
- * ------------------------------------------------------------------ */
-
-const tableAssets = computed<MarketAsset[]>(() => {
-  const categories = TABLE_TABS.find((tab) => tab.key === activeTableTab.value)?.categories ?? []
-  return assets.value.filter((asset) => categories.includes(asset.category))
-})
-
-interface TableRow {
-  name: string
-  category: string
-  field: string
-  latestText: string
-  changeText: string
-  tone: 'up' | 'down' | 'flat' | 'neutral'
-}
-
-const tableRows = computed<TableRow[]>(() =>
-  tableAssets.value.map((asset) => {
-    const points = seriesPoints(asset.name)
-    const recent = points.slice(-2)
-    if (recent.length < 2) {
-      return {
-        name: asset.name,
-        category: asset.category,
-        field: asset.field,
-        latestText: '--',
-        changeText: '--',
-        tone: 'flat' as const,
-      }
-    }
-    const isYield = asset.field === 'yield'
-    const [prev, last] = recent
-    if (isYield) {
-      const delta = last[1] - prev[1]
-      return {
-        name: asset.name,
-        category: asset.category,
-        field: asset.field,
-        latestText: `${formatNumber(last[1])}%`,
-        changeText: `${delta >= 0 ? '+' : ''}${(delta * 100).toFixed(1)} bp`,
-        tone: 'neutral' as const,
-      }
-    }
-    const ratio = prev[1] === 0 ? 0 : last[1] / prev[1] - 1
-    return {
-      name: asset.name,
-      category: asset.category,
-      field: asset.field,
-      latestText: formatNumber(last[1]),
-      changeText: formatPercent(ratio, 2),
-      tone: toneOf(ratio),
-    }
-  }),
-)
 
 /* ------------------------------------------------------------------ *
  * MARKET STATE 核心图表与派生特征
@@ -625,7 +594,10 @@ function macroFactText(event: CalendarEvent): string {
         </div>
         <div class="markets-nav__scroll">
           <div v-for="group in navGroups" :key="group.category" class="markets-group">
-            <div class="markets-group__label">{{ group.category }}</div>
+            <div class="markets-group__label">
+              <span>{{ group.category }}</span>
+              <span class="markets-group__count">{{ group.items.length }}</span>
+            </div>
             <ul class="markets-group__list">
               <li v-for="item in group.items" :key="item.name">
                 <button
@@ -635,8 +607,16 @@ function macroFactText(event: CalendarEvent): string {
                   @click="selectAsset(item.name)"
                 >
                   <span class="markets-row__name">{{ item.name }}<small v-if="item.code" class="wind-code">{{ item.code }}</small></span>
+                  <svg v-if="item.spark.length > 1" class="markets-row__spark" viewBox="0 0 54 18" preserveAspectRatio="none" aria-hidden="true">
+                    <polyline :points="sparkPoints(item.spark)" fill="none" :stroke="sparkColor(item.sparkTone)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" />
+                  </svg>
                   <span class="markets-row__metric" :class="item.tone === 'neutral' ? '' : `is-${item.tone}`">
-                    <span>{{ item.latest }}</span><small>{{ item.metric }}</small>
+                    <span>{{ item.latest }}</span>
+                    <small
+                      class="markets-row__change"
+                      :title="`点击切换区间：日 / 3月 / 1年（当前：${sidebarRangeLabel}）`"
+                      @click.stop="cycleSidebarRange"
+                    >{{ item.metric }}<em>{{ sidebarRangeLabel }}</em></small>
                   </span>
                 </button>
               </li>
@@ -739,38 +719,6 @@ function macroFactText(event: CalendarEvent): string {
               <div class="aux-item"><span class="aux-item__label">区间最高</span><span class="aux-item__value">{{ quote.high }}</span></div>
               <div class="aux-item"><span class="aux-item__label">区间最低</span><span class="aux-item__value">{{ quote.low }}</span></div>
             </div>
-        </section>
-
-        <!-- GLOBAL MARKETS -->
-        <section class="panel global-markets">
-          <div class="panel__head">
-            <div>
-              <h2 class="section-title">全球核心资产</h2>
-            </div>
-            <div class="global-markets__tabs" role="group" aria-label="资产类别">
-              <button v-for="tab in TABLE_TABS" :key="tab.key" type="button" class="chip chip--range" :class="{ 'chip--active': activeTableTab === tab.key }" @click="activeTableTab = tab.key">
-                {{ tab.label }}
-              </button>
-            </div>
-          </div>
-
-          <div v-if="loading" class="placeholder">核心资产加载中</div>
-          <table v-else class="assets-table">
-            <thead>
-              <tr>
-                <th class="assets-table__name">资产</th>
-                <th class="assets-table__num">最新</th>
-                <th class="assets-table__num">变化</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in tableRows" :key="row.name" class="assets-table__row" @click="emit('open-asset', row.name)">
-                <td class="assets-table__name">{{ row.name }}</td>
-                <td class="assets-table__num">{{ row.latestText }}</td>
-                <td class="assets-table__num" :class="row.tone === 'neutral' ? '' : `is-${row.tone}`">{{ row.changeText }}</td>
-              </tr>
-            </tbody>
-          </table>
         </section>
 
 
@@ -904,11 +852,21 @@ function macroFactText(event: CalendarEvent): string {
 }
 
 .markets-group__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 10px 16px 5px;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--text-faint);
+}
+
+.markets-group__count {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .markets-group__list {
@@ -921,9 +879,9 @@ function macroFactText(event: CalendarEvent): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 7px;
   width: 100%;
-  padding: 6px 16px;
+  padding: 5px 12px;
   border: 0;
   border-left: 2px solid transparent;
   background: transparent;
@@ -931,6 +889,13 @@ function macroFactText(event: CalendarEvent): string {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.markets-row__spark {
+  width: 54px;
+  height: 18px;
+  flex: 0 0 auto;
+  opacity: 0.9;
 }
 
 .markets-row:hover {
@@ -948,14 +913,14 @@ function macroFactText(event: CalendarEvent): string {
 .markets-row__name {
   flex: 1;
   min-width: 0;
-  font-size: var(--fs-small);
+  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .markets-row__metric {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -1193,57 +1158,6 @@ function macroFactText(event: CalendarEvent): string {
   font-weight: 600;
 }
 
-/* ---------- GLOBAL MARKETS 表格 ---------- */
-.global-markets__tabs {
-  display: inline-flex;
-}
-
-.assets-table {
-  width: 100%;
-  margin-top: 14px;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-
-.assets-table thead th {
-  padding: 8px 20px;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  color: var(--text-muted);
-  text-align: left;
-}
-
-.assets-table .assets-table__num {
-  text-align: right;
-}
-
-.assets-table__row {
-  cursor: pointer;
-  transition: background-color 0.12s ease;
-}
-
-.assets-table__row:hover {
-  background: var(--hover-bg);
-}
-
-.assets-table td {
-  padding: 9px 20px;
-  border-bottom: 1px solid var(--border);
-  font-size: var(--fs-small);
-}
-
-.assets-table td:first-child {
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
-.assets-table td.assets-table__num {
-  color: var(--text-primary);
-  text-align: right;
-}
-
 /* ---------- 右侧关注栏 ---------- */
 .watchbar {
   position: sticky;
@@ -1353,8 +1267,8 @@ function macroFactText(event: CalendarEvent): string {
 .overview .panel { border: 0; background: transparent; border-radius: 0; }
 .overview .markets-nav {
   position: sticky;
-  top: 76px;
-  height: calc(100dvh - 76px);
+  top: 64px;
+  height: calc(100dvh - 64px);
   max-height: none;
   border: 0;
   border-right: 1px solid var(--border);
@@ -1377,26 +1291,40 @@ function macroFactText(event: CalendarEvent): string {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
-.markets-nav .markets-row { border: 0; border-radius: 8px; padding: 9px 14px; }
+.markets-nav .markets-row { border: 0; border-radius: 8px; padding: 7px 10px; }
 .markets-nav .markets-row--active { background: var(--bg-hover); box-shadow: none; }
-.markets-nav .markets-row__name { font-size: 15px; font-weight: 400; text-align: left; }
-.wind-code { display: block; font-size: 13px; color: var(--text-muted); }
+.markets-nav .markets-row__name { font-size: 14px; font-weight: 400; text-align: left; }
+.wind-code { display: block; font-size: 12px; color: var(--text-muted); }
 .markets-row__metric { display: grid; text-align: right; gap: 2px; }
-.markets-row__metric span { color: var(--text-primary); font-size: 14px; }
-.markets-row__metric small { font-size: 12px; font-weight: 400; }
+.markets-row__metric span { color: var(--text-primary); font-size: 13px; }
+.markets-row__metric small { font-size: 11px; font-weight: 400; }
+
+.markets-row__change {
+  cursor: pointer;
+}
+
+.markets-row__change em {
+  font-style: normal;
+  margin-left: 3px;
+  color: var(--text-muted);
+}
+
+.markets-row__change:hover em {
+  color: var(--text-primary);
+}
 .workspace { padding: 12px 0 0 clamp(0px,1vw,18px); }
-.market-state .market-state__title { display: flex; align-items: center; font-size: 24px; font-weight: 500; }
+.market-state .market-state__title { display: flex; align-items: center; font-size: 21px; font-weight: 500; }
 .favorite { display: inline-flex; padding: 6px; margin-left: 6px; }
 .favorite[aria-pressed=true] { color: var(--text-primary); }
 .market-state .market-state__primary { flex-wrap: wrap; gap: 6px 14px; }
-.quote-price { font-size: 40px; font-weight: 500; line-height: 1.16; letter-spacing: -.035em; }
-.market-state .market-state__metric { font-size: 18px; font-weight: 400; }
+.quote-price { font-size: 34px; font-weight: 500; line-height: 1.16; letter-spacing: -.035em; }
+.market-state .market-state__metric { font-size: 16px; font-weight: 400; }
 .market-state .market-state__ranges { gap: 6px; flex-wrap: wrap; }
 .overview .chip.chip--range {
   border: 0;
   border-radius: 6px;
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   padding: 6px 13px;
   font-weight: 400;
   box-shadow: none;
@@ -1412,7 +1340,7 @@ function macroFactText(event: CalendarEvent): string {
 .market-state .aux-item { flex-direction: row; justify-content: space-between; align-items: baseline; }
 .market-state .aux-item__value { font-size: 16px; font-weight: 500; }
 .market-state .aux-item__label { font-size: 14px; }
-.workspace .global-markets, .workspace .watchbar { border-top: 1px solid var(--border); }
+.workspace .watchbar { border-top: 1px solid var(--border); }
 .workspace .watchbar { display: grid; position: static; grid-template-columns: 1fr 1fr; max-height: none; }
 @media (max-width: 760px) {
   .overview__shell { grid-template-columns: minmax(0,1fr); }

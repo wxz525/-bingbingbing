@@ -50,7 +50,7 @@
 }
 .finance-ui .app-main { padding-top: 0; }
 .finance-ui .app-main > section:not(:first-child) { padding-top: 24px; }
-.finance-ui .brand__logo { width: 38px; height: auto; filter: grayscale(1); }
+.finance-ui .brand__logo { width: 42px; height: auto; }
 .finance-ui .brand__name { font-size: 20px; color: var(--text-primary); font-weight: 500; }
 .finance-ui .brand__en { display: none; }
 
@@ -101,10 +101,9 @@
     radial-gradient(ellipse at 0 35%,#68728d,transparent 47%),
     linear-gradient(153deg,#444d68,#565977 56%,#595f71);
 }
-.finance-ui .brand__logo { filter: brightness(0); width: 34px; }
-[data-theme=black] .finance-ui .brand__logo { filter: brightness(0) invert(1); opacity: .85; }
-.finance-ui .app-nav__item--active::after { background: var(--up); }
-[data-theme=black] .finance-ui .app-nav__item--active::after { background: var(--text-primary); }
+.finance-ui .brand__logo { width: 42px; }
+.finance-ui .app-nav__item--active::after { background: #b69b70; }
+[data-theme=black] .finance-ui .app-nav__item--active::after { background: #dcc7a1; }
 .finance-ui .app-nav__item { color: var(--text-secondary); }
 .finance-ui .app-nav__item--active { color: var(--text-primary); }
 .quotes-page .markets-nav__search { position: relative; }
@@ -118,7 +117,15 @@
 .quotes-page .list-filter button { font-size: 15px; }
 .quotes-page .list-filter button[aria-pressed=true] { color: var(--text-primary); background: var(--glass); }
 .quotes-page .list-filter .add-asset { margin-left: auto; font-size: 23px; padding: 0 6px; }
-.quotes-page .markets-group__label { display: none; }
+.quotes-page .markets-group__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px clamp(10px,1.25vw,24px) 6px;
+  font-size: clamp(11px,0.95vw,15px);
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+}
 .quotes-page .markets-nav__scroll { scrollbar-width: thin; scrollbar-color: var(--rim) transparent; }
 .quotes-page .markets-nav .markets-row {
   color: var(--text-primary); min-height: clamp(56px,5vw,84px); border: 1px solid transparent;
@@ -130,13 +137,13 @@
   border-color: var(--rim); backdrop-filter: blur(20px);
 }
 .quotes-page .markets-nav .markets-row__name,.quotes-page .markets-row__metric span {
-  font-size: clamp(15px,1.38vw,23px); font-weight: 400; color: var(--text-primary);
+  font-size: clamp(13px,1.2vw,19px); font-weight: 400; color: var(--text-primary);
 }
 .quotes-page .wind-code,.quotes-page .markets-row__metric small {
-  color: var(--text-muted); font-size: clamp(12px,1.06vw,18px); font-weight: 400;
+  color: var(--text-muted); font-size: clamp(11px,0.95vw,15px); font-weight: 400;
 }
 .quotes-page .market-state__title { gap: 14px; margin: 0; line-height: 1.25; }
-.quotes-page .market-state__title .wind-code { font-size: clamp(14px,1.35vw,22px); }
+.quotes-page .market-state__title .wind-code { font-size: clamp(12px,1.1vw,18px); }
 .quotes-page .favorite { margin: 0; color: var(--text-muted); }
 .quotes-page .favorite svg { width: 1.3em; height: 1.3em; }
 .quotes-page .sample-note { color: var(--text-muted); font-size: 12px; }
@@ -168,10 +175,10 @@
 @media (min-width: 961px) {
   .finance-ui .app-bar { border: 0; margin-left: var(--rail); }
   .finance-ui .app-bar__inner {
-    height: clamp(58px,5.1vw,86px); max-width: none; padding: 0; margin: 0 2vw;
+    height: clamp(52px,4.4vw,72px); max-width: none; padding: 0; margin: 0 2vw;
     border-bottom: 1px solid var(--border);
   }
-  .finance-ui .brand { position: fixed; left: 2.2vw; top: 1.55vw; width: auto; padding: 0; }
+  .finance-ui .brand { position: fixed; left: 2.2vw; top: 1vw; width: auto; padding: 0; }
   .finance-ui .brand__name { font-size: clamp(20px,1.8vw,30px); font-weight: 400; }
   .finance-ui .app-nav { height: 100%; gap: 1.8vw; }
   .finance-ui .app-nav__item { height: 100%; font-size: clamp(15px,1.35vw,22px); padding-inline: 1.2vw; }
@@ -185,14 +192,14 @@
   .quotes-page .markets-nav__search { margin-inline: .5vw; }
   .quotes-page .workspace { padding: 3vw 1.55vw 0 var(--inset); }
   .quotes-page .market-state :is(.panel__head,.market-state__metrics,.market-state__controls,.market-state__aux) { padding: 0; }
-  .quotes-page .market-state .market-state__title { font-size: clamp(26px,2.55vw,42px); font-weight: 400; }
+  .quotes-page .market-state .market-state__title { font-size: clamp(22px,2.15vw,35px); font-weight: 400; }
   .quotes-page .market-state .market-state__primary { gap: 2vw; align-items: center; }
-  .quotes-page .quote-price { font-size: clamp(48px,4.55vw,76px); font-weight: 400; letter-spacing: -.03em; }
-  .quotes-page .market-state .market-state__metric { font-size: clamp(20px,1.85vw,32px); }
-  .quotes-page .market-state__caption { font-size: clamp(16px,1.55vw,26px); }
+  .quotes-page .quote-price { font-size: clamp(38px,3.6vw,60px); font-weight: 400; letter-spacing: -.03em; }
+  .quotes-page .market-state .market-state__metric { font-size: clamp(17px,1.55vw,26px); }
+  .quotes-page .market-state__caption { font-size: clamp(14px,1.3vw,21px); }
   .quotes-page .market-state .market-state__metrics { margin: 1vw 0 1.95vw; }
   .quotes-page .market-state .market-state__ranges { gap: 1.15vw; margin-left: -.55vw; }
-  .quotes-page .market-state .chip.chip--range { font-size: clamp(15px,1.25vw,21px); min-width: 5.4vw; padding: .45vw 1vw; }
+  .quotes-page .market-state .chip.chip--range { font-size: clamp(13px,1.05vw,18px); min-width: 5.4vw; padding: .45vw 1vw; }
   .quotes-page .market-state .market-state__chart { margin: 1.8vw 0 2vw -.45vw; }
   .quotes-page .market-state .market-state__aux { margin-right: 2.6vw; gap: 0 8%; }
   .quotes-page .market-state .aux-item__label { font-size: clamp(15px,1.36vw,23px); }

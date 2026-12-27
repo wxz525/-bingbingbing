@@ -1,10 +1,11 @@
 import math
 from datetime import date, timedelta
 
-from app.errors import MarketAssetNotFound
+from app.errors import InvalidAsOf, MarketAssetNotFound
 from app.market_repository import MarketDataRepository
-from app.schemas import (
-    MarketAssetInfo,
+from app.time_policy import market_available_at, parse_as_of
+from app.time_utils import TimeParseError, utc_iso
+from app.schemas import (    MarketAssetInfo,
     MarketAssetListResponse,
     MarketCompareResponse,
     MarketCompareSeries,
@@ -157,7 +158,7 @@ class MarketService:
         ]
         return MarketAssetListResponse(items=items)
 
-    def get_series(self, name: str) -> MarketSeriesResponse:
+    def get_series(self, name: str, as_of: str | None = None) -> MarketSeriesResponse:
         asset = next(
             (item for item in self._repository.list_assets() if item["name"] == name),
             None,
@@ -165,14 +166,46 @@ class MarketService:
         if asset is None:
             raise MarketAssetNotFound()
         points = self._repository.get_series(name) or []
+        calendar = asset.get("trading_calendar")  # type: ignore[union-attr]
+        try:
+            cutoff = parse_as_of(as_of)
+        except TimeParseError as exc:
+            raise InvalidAsOf(exc.reason) from exc
+        excluded = 0
+        if cutoff is not None:
+            kept: list[tuple[str, float]] = []
+            for trade_date, value in points:
+                availability = market_available_at(trade_date, calendar)
+                if availability.available_at is None:
+                    excluded += 1
+                    continue
+                if availability.available_at <= cutoff:
+                    kept.append((trade_date, value))
+                else:
+                    excluded += 1
+            points = kept
+        start_date, end_date = self._bounds(points, asset)
         return MarketSeriesResponse(
             name=name,
             category=str(asset["category"]),
             wind_code=asset["wind_code"],  # type: ignore[arg-type]
             field=str(asset["field"]),
-            start_date=date.fromisoformat(str(asset["start_date"])),
-            end_date=date.fromisoformat(str(asset["end_date"])),
+            start_date=start_date,
+            end_date=end_date,
             points=points,
+            trading_calendar=str(calendar) if calendar else None,
+            as_of=utc_iso(cutoff) if cutoff else None,
+            excluded_points=excluded,
+        )
+
+    @staticmethod
+    def _bounds(points: list[tuple[str, float]], asset: dict[str, object]) -> tuple[date, date]:
+        """区间边界：优先用过滤后的实际点位，避免 as_of 过滤后仍显示未来日期。"""
+        if points:
+            return date.fromisoformat(points[0][0]), date.fromisoformat(points[-1][0])
+        return (
+            date.fromisoformat(str(asset["start_date"])),
+            date.fromisoformat(str(asset["end_date"])),
         )
 
     def _price_assets(self) -> list[dict[str, object]]:

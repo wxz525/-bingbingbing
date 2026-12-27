@@ -6,8 +6,7 @@ import type {
   MarketRankingResponse,
   MarketSeries,
 } from '@/types/market'
-import { ApiRequestError, getApiBaseUrl } from '@/api/http'
-import { isAbortError } from '@/utils/format'
+import { fetchJson } from '@/api/http'
 
 export const MARKET_PATHS = {
   assets: '/api/v1/market/assets',
@@ -22,41 +21,8 @@ export const MARKET_PATHS = {
     `/api/v1/market/indicators/${encodeURIComponent(key)}${days === null ? '' : `?days=${days}`}`,
 }
 
-async function requestJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`${getApiBaseUrl()}${path}`, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal,
-    })
-  } catch (error) {
-    if (isAbortError(error)) {
-      throw error
-    }
-    throw new ApiRequestError(0, 'NETWORK_ERROR', '网络异常，请检查后端服务是否可用')
-  }
-
-  const raw = await response.text()
-  let payload: unknown = null
-  if (raw) {
-    try {
-      payload = JSON.parse(raw) as unknown
-    } catch {
-      payload = null
-    }
-  }
-
-  if (!response.ok) {
-    const body = (payload ?? {}) as { code?: string; message?: string }
-    throw new ApiRequestError(
-      response.status,
-      body.code ?? `HTTP_${response.status}`,
-      body.message ?? '行情数据加载失败',
-    )
-  }
-
-  return payload as T
+function requestJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return fetchJson<T>(path, { signal, fallbackMessage: '行情数据加载失败' })
 }
 
 export function listMarketAssets(signal?: AbortSignal): Promise<MarketAssetListResponse> {

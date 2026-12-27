@@ -790,6 +790,16 @@ onBeforeUnmount(() => {
               <h2 class="news-detail__title">{{ infoDetail.title }}</h2>
               <div class="news-detail__meta">
                 <span>{{ infoDetail.date ?? '日期未知' }}</span>
+                <span v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).published_at_beijing">
+                  发布时间：{{ (infoDetail as NewsDetail).published_at_beijing }}
+                </span>
+                <span v-else-if="infoDetailKind === 'news'">具体发布时间未知（仅日期）</span>
+                <span
+                  v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).available_at_beijing"
+                  :title="'历史分析中最早允许使用的时刻（按可用时间口径估算）'"
+                >
+                  可用时间：{{ (infoDetail as NewsDetail).available_at_beijing }}
+                </span>
                 <span v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).source">
                   来源：{{ (infoDetail as NewsDetail).source }}
                 </span>

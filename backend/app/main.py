@@ -8,7 +8,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.api import (
-    annotation_router,
     calendar_router,
     futures_router,
     indicator_router,
@@ -17,8 +16,6 @@ from app.api import (
     twitter_router,
     wechat_router,
 )
-from app.annotation.repository import AnnotationRepository
-from app.annotation.service import AnnotationService
 from app.auth import auth_router
 from app.calendar_repository import CalendarRepository
 from app.calendar_service import CalendarService
@@ -32,6 +29,7 @@ from app.market_repository import MarketDataRepository
 from app.market_service import MarketService
 from app.news_repository import NewsIndexRepository, SummaryRepository
 from app.news_service import NewsService
+from app.time_policy import NewsTimePolicy
 from app.pipeline.api import pipeline_router
 from app.pipeline.store import PipelineStore
 from app.pipeline.worker import PipelineWorker
@@ -99,25 +97,20 @@ async def _lifespan(application: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    # 内部标注工具默认关闭：客户版 OpenAPI 不出现该 tag，路由也不注册
-    internal_annotation_enabled = bool(getattr(settings, "internal_annotation_enabled", False))
     tags_metadata = list(TAGS_METADATA)
-    if internal_annotation_enabled:
-        tags_metadata.insert(
-            5,
-            {
-                "name": "macro-annotation",
-                "description": "内部工具：宏观事件人工标注、复核、模型训练与评估（analyst 标注、admin 复核/训练）",
-            },
-        )
     market_repository = MarketDataRepository(settings.market_db_path)
-    news_repository = NewsIndexRepository(settings.news_csv_path, settings.news_index_path)
+    news_repository = NewsIndexRepository(
+        settings.news_csv_path,
+        settings.news_index_path,
+        NewsTimePolicy(
+            mode=getattr(settings, "news_availability_mode", "public").strip() or "public",
+            delay_seconds=int(getattr(settings, "news_availability_delay_seconds", 0) or 0),
+        ),
+    )
     summary_repository = SummaryRepository(settings.reports_db_path)
     futures_repository = FuturesTurnoverRepository(settings.futures_db_path)
     indicator_repository = IndicatorRepository(settings.indicator_db_path)
     calendar_repository = CalendarRepository(settings.calendar_db_path)
-    annotation_repository = AnnotationRepository(settings.annotation_db_path)
-    annotation_repository.init_schema()
     twitter_repository = TwitterRepository(settings.twitter_db_path)
     wechat_repository = WechatRepository(settings.wechat_db_path)
 
@@ -164,9 +157,6 @@ def create_app() -> FastAPI:
     application.state.futures_service = FuturesTurnoverService(futures_repository)
     application.state.indicator_service = IndicatorService(indicator_repository)
     application.state.calendar_service = CalendarService(calendar_repository)
-    application.state.annotation_service = AnnotationService(
-        annotation_repository, calendar_repository, news_repository, summary_repository
-    )
     application.state.twitter_service = TwitterService(twitter_repository)
     application.state.wechat_service = WechatService(wechat_repository)
     application.state.quote_cache = QuoteCache(
@@ -209,8 +199,6 @@ def create_app() -> FastAPI:
     application.include_router(indicator_router)
     application.include_router(calendar_router)
     # 内部标注路由仅在显式开启时注册（客户版默认不暴露）
-    if internal_annotation_enabled:
-        application.include_router(annotation_router)
     application.include_router(pipeline_router)
     # 原始舆情与公众号数据属于受限数据，需要 analyst 及以上角色。
     application.include_router(twitter_router, dependencies=[Depends(require_roles("analyst"))])
@@ -218,6 +206,8 @@ def create_app() -> FastAPI:
     application.include_router(admin_router)
     register_exception_handlers(application)
     news_repository.start_background_build()
+    # 索引已就绪时预热全表统计缓存（meta / 情绪总览），首屏不再等待数秒扫描。
+    threading.Thread(target=news_repository.warm_caches, name="news-cache-warm", daemon=True).start()
     return application
 
 

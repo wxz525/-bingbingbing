@@ -7,6 +7,17 @@ export interface NewsListItem {
   topics: string[]
   market_level: string | null
   sentiment: string | null
+  /** 发布时间（UTC），仅当原始数据提供到秒级时存在 */
+  published_at?: string | null
+  /** 发布时间（北京时间，页面展示用） */
+  published_at_beijing?: string | null
+  /** 历史分析中最早允许使用的时刻（UTC / 北京时间） */
+  available_at?: string | null
+  available_at_beijing?: string | null
+  /** 原始时间精度：millisecond / second / minute / date / unknown */
+  time_precision?: string | null
+  /** 可用时间推定依据：published_time / date_conservative / unknown 等 */
+  availability_basis?: string | null
 }
 
 export interface NewsListResponse {

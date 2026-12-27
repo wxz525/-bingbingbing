@@ -75,7 +75,7 @@ class MarketDataRepository:
             rows = conn.execute(
                 """
                 SELECT m.name, m.category, m.field_type AS field,
-                       m.start_date, m.end_date, m.row_count, w.wind_code
+                       m.start_date, m.end_date, m.row_count, m.trading_calendar, w.wind_code
                 FROM asset_meta m
                 LEFT JOIN wind_code_mapping w ON w.name = m.name
                 WHERE m.status = 'ok'

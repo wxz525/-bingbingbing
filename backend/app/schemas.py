@@ -26,6 +26,10 @@ class MarketSeriesResponse(BaseModel):
     start_date: date
     end_date: date
     points: list[tuple[str, float]]
+    # 时间口径：交易日 != 数据可用时刻。收盘价只有在当日收盘后才允许进入历史分析。
+    trading_calendar: str | None = None
+    as_of: str | None = None
+    excluded_points: int = 0
 
 
 class MarketCompareSeries(BaseModel):
@@ -106,6 +110,13 @@ class NewsListItem(BaseModel):
     topics: list[str] = []
     market_level: str | None = None
     sentiment: str | None = None
+    # 时间口径：published_at 为 UTC（可排序），published_at_beijing 为页面展示用北京时间
+    published_at: str | None = None
+    published_at_beijing: str | None = None
+    available_at: str | None = None
+    available_at_beijing: str | None = None
+    time_precision: str | None = None
+    availability_basis: str | None = None
 
 
 class NewsListResponse(BaseModel):
@@ -119,6 +130,9 @@ class NewsListResponse(BaseModel):
 
 class NewsDetailResponse(NewsListItem):
     content: str
+    source_collected_at: str | None = None
+    source_collected_at_beijing: str | None = None
+    ingested_at: str | None = None
 
 
 class NewsMetaResponse(BaseModel):
@@ -129,6 +143,11 @@ class NewsMetaResponse(BaseModel):
     status: str
     indexed_rows: int
     cache_ready: bool
+    min_available_at: str | None = None
+    max_available_at: str | None = None
+    precision_counts: dict[str, int] = {}
+    time_quality: dict[str, Any] | None = None
+    time_policy: dict[str, Any] | None = None
 
 
 class SummaryListItem(BaseModel):
@@ -139,6 +158,11 @@ class SummaryListItem(BaseModel):
     topics: list[str] = []
     market_level: str | None = None
     sentiment: str | None = None
+    # 研报只有日期：published_at 保持为空，available_at 为“次日零点”的保守推定
+    available_at: str | None = None
+    available_at_beijing: str | None = None
+    time_precision: str | None = None
+    availability_basis: str | None = None
 
 
 class SummaryListResponse(BaseModel):
@@ -190,6 +214,7 @@ class SentimentSeriesResponse(BaseModel):
     bucket: str
     points: list[SentimentPoint]
     summaries: list[SentimentSummaryPoint]
+    as_of: str | None = None
 
 
 class FuturesTurnoverPoint(BaseModel):
@@ -260,6 +285,19 @@ class CalendarEventItem(BaseModel):
     former_raw: str | None = None
     forecast_raw: str | None = None
     fact_raw: str | None = None
+    # 时间口径：occur_* 为计划公布时间；actual_published_at 与 available_at 才代表“已公开”
+    source_timezone: str | None = None
+    time_precision: str | None = None
+    planned_at: str | None = None
+    planned_at_beijing: str | None = None
+    actual_published_at: str | None = None
+    available_at: str | None = None
+    available_at_beijing: str | None = None
+    estimated_available_at: str | None = None
+    forecast_available_at: str | None = None
+    time_quality: str | None = None
+    availability_basis: str | None = None
+    time_note: str | None = None
 
 
 class CalendarEventsResponse(BaseModel):
@@ -487,203 +525,3 @@ class PipelineDemoSeedResponse(BaseModel):
 class PipelineDemoPurgeResponse(BaseModel):
     assets: int
     rows: int
-
-
-# ---------------------------------------------------------------------------
-# 宏观事件人工标注
-# ---------------------------------------------------------------------------
-class AnnotationAssetDirection(BaseModel):
-    direction: str | None = None
-    score: int | None = None
-
-
-class AnnotationLabel(BaseModel):
-    event_type: str | None = None
-    sentiment: str | None = None
-    macro_meaning: list[str] = Field(default_factory=list)
-    asset_directions: dict[str, AnnotationAssetDirection] = Field(default_factory=dict)
-    confidence: str | None = None
-    rationale: str | None = None
-    horizon: str | None = None
-    importance: str | None = None
-    period: str | None = None
-    release_at: str | None = None
-    event_at: str | None = None
-    ingested_at: str | None = None
-    event_group: str | None = None
-
-
-class AnnotationItem(AnnotationLabel):
-    event_id: str
-    version: int
-    status: str
-    spec_version: str
-    annotator: str | None = None
-    reviewer: str | None = None
-    annotated_at: str | None = None
-    reviewed_at: str | None = None
-    assignee: str | None = None
-    claimed_at: str | None = None
-    updated_at: str
-
-
-class AnnotationPeer(BaseModel):
-    event_id: str
-    annotator: str
-    version: int
-    event_type: str | None = None
-    sentiment: str | None = None
-    macro_meaning: list[str] = Field(default_factory=list)
-    asset_directions: dict[str, AnnotationAssetDirection] = Field(default_factory=dict)
-    confidence: str | None = None
-    rationale: str | None = None
-    horizon: str | None = None
-    importance: str | None = None
-    created_at: str
-    updated_at: str
-
-
-class AnnotationSaveRequest(BaseModel):
-    label: AnnotationLabel
-    action: str = Field(description="save|submit|revise|confirm|reject|arbitrate")
-    expected_version: int | None = None
-    note: str | None = None
-
-
-class AnnotationPeerRequest(BaseModel):
-    label: AnnotationLabel
-    expected_version: int | None = None
-
-
-class AnnotationEventListItem(BaseModel):
-    event_id: str
-    occur_date: str
-    occur_time: str
-    occur_datetime: str
-    indicator_name: str
-    home_country: int
-    indicator_former: float | None = None
-    indicator_forecast: float | None = None
-    indicator_fact: float | None = None
-    annotation_status: str
-    event_type: str | None = None
-    source_type: str = "calendar"
-    source: str | None = None
-    category: str | None = None
-    category_label: str | None = None
-    importance: str | None = None
-    horizon: str | None = None
-    assignee: str | None = None
-    reviewer: str | None = None
-    version: int | None = None
-    has_label: bool = False
-    period: str | None = None
-
-
-class AnnotationEventListResponse(BaseModel):
-    items: list[AnnotationEventListItem]
-    total: int
-    limit: int
-    offset: int
-
-
-class AnnotationPrediction(BaseModel):
-    event_id: str
-    model_version: str
-    source: str
-    event_type: str | None = None
-    macro_meaning: list[str] = Field(default_factory=list)
-    asset_directions: dict[str, AnnotationAssetDirection] = Field(default_factory=dict)
-    confidence: str | None = None
-    rationale: str | None = None
-    evidence: dict | None = None
-    created_at: str
-
-
-class AnnotationHistoryItem(BaseModel):
-    id: int
-    event_id: str
-    version: int
-    status: str
-    snapshot: dict
-    action: str
-    actor: str | None = None
-    note: str | None = None
-    created_at: str
-
-
-class AnnotationDetailResponse(BaseModel):
-    event: dict | None = None
-    annotation: AnnotationItem | None = None
-    peers: list[AnnotationPeer] = Field(default_factory=list)
-    predictions: list[AnnotationPrediction] = Field(default_factory=list)
-    history: list[AnnotationHistoryItem] = Field(default_factory=list)
-    agreement: dict | None = None
-    allowed_actions: list[str] = Field(default_factory=list)
-    next_statuses: list[str] = Field(default_factory=list)
-
-
-class AnnotationStatsResponse(BaseModel):
-    total: int
-    by_status: dict[str, int] = Field(default_factory=dict)
-    by_event_type: dict[str, int] = Field(default_factory=dict)
-    by_sentiment: dict[str, int] = Field(default_factory=dict)
-    by_horizon: dict[str, int] = Field(default_factory=dict)
-    by_importance: dict[str, int] = Field(default_factory=dict)
-    by_macro_meaning: dict[str, int] = Field(default_factory=dict)
-    by_direction: dict[str, dict[str, int]] = Field(default_factory=dict)
-    by_annotator: dict[str, int] = Field(default_factory=dict)
-    pending_count: int = 0
-    submitted_count: int = 0
-    confirmed_count: int
-    rejected_count: int = 0
-    disagreement_count: int = 0
-    peer_annotation_count: int = 0
-    total_calendar_events: int | None = None
-    trainable: int
-
-
-class AnnotationModelRun(BaseModel):
-    model_version: str
-    spec_version: str
-    feature_version: str
-    train_start: str | None = None
-    train_end: str | None = None
-    test_start: str | None = None
-    test_end: str | None = None
-    sample_count: int
-    train_count: int
-    test_count: int
-    excluded_count: int = 0
-    metrics: dict | None = None
-    per_class: dict | None = None
-    targets: dict | None = None
-    warnings: list[str] = Field(default_factory=list)
-    is_active: bool
-    created_at: str
-
-
-class AnnotationSpecResponse(BaseModel):
-    spec_version: str
-    event_types: list[dict]
-    sentiments: list[dict]
-    macro_meanings: list[dict]
-    asset_classes: list[dict]
-    directions: list[dict]
-    confidences: list[dict]
-    statuses: list[dict]
-    horizons: list[dict]
-    importances: list[dict]
-    score_min: int
-    score_max: int
-    score_meaning: dict
-    horizon_definition: dict
-    importance_definition: dict
-    trainable_statuses: list[str]
-    annotator_roles: list[str]
-    reviewer_roles: list[str]
-    review_actions: list[str]
-    annotate_actions: list[str]
-    model_targets: list[dict]
-    confidence_source: str
-

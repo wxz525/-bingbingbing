@@ -29,13 +29,25 @@ class Settings(BaseSettings):
     news_index_dir: str = ""
     indicator_db_path_override: str = Field(default="", alias="INDICATOR_DB_PATH")
     calendar_db_path_override: str = Field(default="", alias="CALENDAR_DB_PATH")
-    annotation_db_path_override: str = Field(default="", alias="ANNOTATION_DB_PATH")
     twitter_db_path_override: str = Field(default="", alias="TWITTER_DB_PATH")
     wechat_db_path_override: str = Field(default="", alias="WECHAT_DB_PATH")
     futures_db_path_override: str = Field(default="", alias="FUTURES_DB_PATH")
     market_db_path_override: str = Field(default="", alias="MARKET_DB_PATH")
     reports_db_path_override: str = Field(default="", alias="REPORTS_DB_PATH")
     state_db_path_override: str = Field(default="", alias="STATE_DB_PATH")
+    # 数据源时区：留空表示“未确认”，此时相关数据的 available_at 一律置空，
+    # 严格历史分析会直接排除，避免静默把未确认时区当成北京时间。
+    calendar_source_timezone: str = Field(default="", alias="CALENDAR_SOURCE_TIMEZONE")
+    # 是否允许给出“基于计划时间的探索性可用时间”（仅展示用途，严格历史分析仍排除）
+    calendar_allow_estimated_available: bool = Field(
+        default=False, alias="CALENDAR_ALLOW_ESTIMATED_AVAILABLE"
+    )
+    wechat_source_timezone: str = Field(default="Asia/Shanghai", alias="WECHAT_SOURCE_TIMEZONE")
+    twitter_source_timezone: str = Field(default="UTC", alias="TWITTER_SOURCE_TIMEZONE")
+    # 新闻可用时间口径：public（按发布时间研究，默认）/ observed（还要求不早于历史采集时间）
+    news_availability_mode: str = Field(default="public", alias="NEWS_AVAILABILITY_MODE")
+    # 新闻传播延迟（秒）：发布时间到“本系统可读”的保守缓冲
+    news_availability_delay_seconds: int = Field(default=0, ge=0, alias="NEWS_AVAILABILITY_DELAY_SECONDS")
     ark_api_key: str = ""
     ark_base_url: str = "https://ark.cn-beijing.volces.com/api/v3"
     ark_model: str = ""
@@ -53,16 +65,12 @@ class Settings(BaseSettings):
     jwt_issuer: str = "fund-archive-api"
     access_token_expire_minutes: int = Field(default=120, ge=1, le=10080)
 
-    # ----- 内部工具开关（客户/生产默认关闭） -----
-    # 宏观事件人工标注属内部研发/投研工具：默认不注册路由、不暴露入口。
-    # 仅内部环境显式设置 INTERNAL_ANNOTATION_ENABLED=true 时开放（仍需 analyst/admin 角色）。
-    # 关闭只影响接口与入口，不删除 annotation.db 中的标注、审核历史与模型产物。
-    internal_annotation_enabled: bool = False
 
     # ----- 限流（令牌桶，按用户或客户端 IP） -----
     rate_limit_enabled: bool = True
-    rate_limit_per_minute: int = Field(default=120, ge=1, le=100000)
-    rate_limit_burst: int = Field(default=30, ge=1, le=100000)
+    # 关联研究的相关性矩阵会一次拉取几十条资产序列，突发容量需覆盖首屏批量请求
+    rate_limit_per_minute: int = Field(default=600, ge=1, le=100000)
+    rate_limit_burst: int = Field(default=120, ge=1, le=100000)
 
     # ----- WebSocket 实时行情 -----
     ws_interval_seconds: int = Field(default=5, ge=1, le=60)
@@ -136,10 +144,6 @@ class Settings(BaseSettings):
     @property
     def calendar_db_path(self) -> Path:
         return self._resolve_db_path(self.calendar_db_path_override, "calendar")
-
-    @property
-    def annotation_db_path(self) -> Path:
-        return self._resolve_db_path(self.annotation_db_path_override, "annotation")
 
     @property
     def twitter_db_path(self) -> Path:

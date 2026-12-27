@@ -4,29 +4,21 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import logoDark from '@/assets/WANHUI_beige_dark.svg'
 import logoLight from '@/assets/WANHUI_beige_light.svg'
 import { useTheme } from '@/composables/useTheme'
-import { isInternalAnnotationEnabled } from '@/config/internalTools'
 import { readUrlQuery, writeUrlQuery } from '@/utils/urlState'
 import MarketMonitorView from '@/views/MarketMonitorView.vue'
 import MarketOverviewView from '@/views/MarketOverviewView.vue'
-import MacroAnnotationView from '@/views/MacroAnnotationView.vue'
 import NewsCenterView from '@/views/NewsCenterView.vue'
 import PortfolioView from '@/views/PortfolioView.vue'
 import RelationshipResearchView from '@/views/RelationshipResearchView.vue'
 
-type SectionKey = 'overview' | 'monitor' | 'macro' | 'annotation' | 'research' | 'portfolio'
+type SectionKey = 'overview' | 'monitor' | 'macro' | 'research' | 'portfolio'
 type MonitorView = 'market' | 'risk'
 type ResearchTab = 'correlation' | 'compare' | 'ratios' | 'scenario'
-
-/** 内部标注属内部工具：默认不进入客户导航，仅显式开关打开时可见 */
-const internalAnnotationEnabled = isInternalAnnotationEnabled()
 
 const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: 'overview', label: '市场总览' },
   { key: 'monitor', label: '市场监控' },
   { key: 'macro', label: '宏观与事件' },
-  ...(internalAnnotationEnabled
-    ? [{ key: 'annotation' as SectionKey, label: '事件标注（内部）' }]
-    : []),
   { key: 'research', label: '关联研究' },
   { key: 'portfolio', label: '投资组合' },
 ]
@@ -64,8 +56,6 @@ function syncUrl(mode: 'push' | 'replace' = 'replace'): void {
 }
 
 function activate(section: SectionKey): void {
-  // 内部标注在客户构建中不可访问，即使被外部代码或 URL 触发也回落到总览
-  if (section === 'annotation' && !internalAnnotationEnabled) return
   if (!mountedSections.value.includes(section)) {
     mountedSections.value = [...mountedSections.value, section]
   }
@@ -122,7 +112,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'finance-ui': activeSection !== 'annotation', 'quotes-page': activeSection === 'overview' }">
+  <div class="app-shell" :class="{ 'finance-ui': true, 'quotes-page': activeSection === 'overview' }">
     <header class="app-bar">
       <div class="app-bar__inner">
         <button type="button" class="brand" aria-label="万惠 WANHUI 首页" @click="go('overview')">
@@ -205,10 +195,6 @@ onBeforeUnmount(() => {
 
       <section v-if="mountedSections.includes('macro')" v-show="activeSection === 'macro'">
         <NewsCenterView />
-      </section>
-
-      <section v-if="mountedSections.includes('annotation')" v-show="activeSection === 'annotation'">
-        <MacroAnnotationView />
       </section>
 
       <section v-if="mountedSections.includes('research')" v-show="activeSection === 'research'">

@@ -43,9 +43,9 @@ const emit = defineEmits<{
   (event: 'asset-change', name: string): void
 }>()
 
-const TABS: { key: MonitorView; label: string; hint: string }[] = [
-  { key: 'market', label: '行情走势', hint: '资产走势 · 多资产对比 · 区间排行' },
-  { key: 'risk', label: '风险监测', hint: '滚动波动率 · 历史异常 · 风险对比' },
+const TABS: { key: MonitorView; label: string }[] = [
+  { key: 'market', label: '行情走势' },
+  { key: 'risk', label: '风险监测' },
 ]
 
 function selectTab(key: MonitorView): void {
@@ -188,7 +188,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="monitor">
+  <div class="monitor" :class="{ 'monitor--quotes': props.view === 'market' }">
     <header class="monitor__head">
       <MarketAlertPopover
         v-model:visible="popoverVisible"
@@ -228,7 +228,6 @@ onMounted(async () => {
         @click="selectTab(tab.key)"
       >
         <span class="monitor-tab__label">{{ tab.label }}</span>
-        <span class="monitor-tab__hint">{{ tab.hint }}</span>
       </button>
     </nav>
 
@@ -267,6 +266,24 @@ onMounted(async () => {
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
+}
+
+@media (min-width: 961px) {
+  .monitor--quotes {
+    position: relative;
+  }
+
+  .monitor--quotes .monitor__head {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 1;
+  }
+
+  .monitor--quotes :deep(.market-view__title) {
+    padding-right: 180px;
+    overflow-wrap: anywhere;
+  }
 }
 
 .monitor__live {
@@ -355,8 +372,4 @@ onMounted(async () => {
   font-weight: 600;
 }
 
-.monitor-tab__hint {
-  font-size: var(--fs-aux);
-  color: var(--text-muted);
-}
 </style>

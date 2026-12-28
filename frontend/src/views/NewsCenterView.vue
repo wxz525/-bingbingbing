@@ -62,11 +62,19 @@ const SENTIMENT_TYPE: Record<string, 'success' | 'info' | 'danger'> = {
   bearish: 'success',
 }
 
-const activeSection = ref<'news' | 'sentiment'>('news')
+import MacroCalendar from '@/components/MacroCalendar.vue'
+import MacroIndicators from '@/components/MacroIndicators.vue'
+import MacroTopics from '@/components/MacroTopics.vue'
+import SocialFeed from '@/components/SocialFeed.vue'
+import '@/styles/macro.css'
+const sections = { news: '资讯', sentiment: '主题与事件', calendar: '经济日历', indicators: '宏观指标' }
+const activeSection = ref<keyof typeof sections>('news')
 
 const INFO_TYPE_OPTIONS = [
   { value: 'news', label: '新闻' },
   { value: 'summary', label: '资金流' },
+  { value: 'twitter', label: '海外社媒' },
+  { value: 'wechat', label: '公众号' },
 ]
 type InfoKind = 'news' | 'summary'
 interface InfoItem {
@@ -88,7 +96,16 @@ const newsRange = ref<[string, string] | null>(null)
 const newsTopics = ref<string[]>([])
 const newsLevels = ref<string[]>([])
 const newsSentiments = ref<string[]>([])
-const infoTypes = ref<string[]>([])
+const source = ref('news')
+const external = computed(() => source.value === 'twitter' || source.value === 'wechat')
+function chooseSource(value: string) {
+  if (source.value === value) return
+  source.value = value
+  if (external.value) {
+    newsController?.abort()
+    newsListRequestId++
+  } else searchInfo()
+}
 const infoItems = ref<InfoItem[]>([])
 const infoTotal = ref(0)
 const infoPage = ref(1)
@@ -137,8 +154,7 @@ const metaSummary = computed(() => {
   if (!meta || !meta.total) {
     return ''
   }
-  const range =
-    meta.min_date && meta.max_date ? `${meta.min_date} ~ ${meta.max_date}` : '日期未知'
+  const range = meta.min_date && meta.max_date ? `${meta.min_date} ~ ${meta.max_date}` : '日期未知'
   return `共 ${meta.total.toLocaleString('zh-CN')} 条 · ${range} · ${meta.source_count} 个来源`
 })
 const infoContentHtml = computed(() => {
@@ -203,7 +219,7 @@ function newsToInfoItem(item: NewsListItem): InfoItem {
     kind: 'news',
     refId: item.id,
     title: item.title,
-    date: item.date ?? '',
+    date: item.published_at_beijing || item.date || '',
     source: item.source ?? '',
     sentiment: item.sentiment ?? '',
     topics: item.topics,
@@ -227,14 +243,17 @@ function summaryToInfoItem(item: SummaryListItem): InfoItem {
   }
 }
 
-const FETCH_PAGE_SIZE = 100
-
-async function loadInfo(): Promise<void> {
+async function loadInfo(focus?: NewsListItem): Promise<void> {
+  if (external.value) return
   infoLoading.value = true
   infoError.value = ''
   const requestId = ++newsListRequestId
-  const useNews = infoTypes.value.length === 0 || infoTypes.value.includes('news')
-  const useSummary = infoTypes.value.length === 0 || infoTypes.value.includes('summary')
+  newsController?.abort()
+  newsDetailRequestId++
+  infoDetailLoading.value = false
+  infoDetail.value = null
+  infoDetailError.value = ''
+  selectedInfoKey.value = ''
   try {
     const commonParams = {
       keyword: newsKeyword.value.trim() || undefined,
@@ -243,36 +262,24 @@ async function loadInfo(): Promise<void> {
       topics: newsTopics.value.length ? newsTopics.value : undefined,
       level: newsLevels.value.length ? newsLevels.value : undefined,
       sentiment: newsSentiments.value.length ? newsSentiments.value : undefined,
-      page: 1,
-      pageSize: FETCH_PAGE_SIZE,
+      page: infoPage.value,
+      pageSize: NEWS_PAGE_SIZE,
     }
-    const tasks: Promise<{ kind: InfoKind; items: InfoItem[]; total: number }>[] = []
-    if (useNews) {
-      tasks.push(
-        listNews(commonParams).then((r) => ({
-          kind: 'news' as InfoKind,
-          items: r.items.map(newsToInfoItem),
-          total: r.total,
-        })),
-      )
-    }
-    if (useSummary) {
-      tasks.push(
-        listSummaries(commonParams).then((r) => ({
-          kind: 'summary' as InfoKind,
-          items: r.items.map(summaryToInfoItem),
-          total: r.total,
-        })),
-      )
-    }
-    const results = await Promise.all(tasks)
-    if (requestId !== newsListRequestId) {
-      return
-    }
-    const merged = results.flatMap((r) => r.items).sort((a, b) => (b.date > a.date ? 1 : -1))
-    infoTotal.value = results.reduce((sum, r) => sum + r.total, 0)
-    const start = (infoPage.value - 1) * NEWS_PAGE_SIZE
-    infoItems.value = merged.slice(start, start + NEWS_PAGE_SIZE)
+    const result =
+      source.value === 'news'
+        ? await listNews(commonParams).then((r) => ({
+            total: r.total,
+            items: r.items.map(newsToInfoItem),
+          }))
+        : await listSummaries(commonParams).then((r) => ({
+            total: r.total,
+            items: r.items.map(summaryToInfoItem),
+          }))
+    if (requestId !== newsListRequestId) return
+    infoTotal.value = result.total
+    infoItems.value = result.items
+    const first = focus ? newsToInfoItem(focus) : result.items[0]
+    if (first) void selectInfo(first)
   } catch (error) {
     if (isAbortError(error) || requestId !== newsListRequestId) {
       return
@@ -302,23 +309,14 @@ function resetInfo(): void {
   newsTopics.value = []
   newsLevels.value = []
   newsSentiments.value = []
-  infoTypes.value = []
+
   searchInfo()
 }
 
 /** 网状筛选：点击即切换选中并立即生效，同一维度内多选为「或」关系 */
-function toggleNewsFilter(
-  dimension: 'topics' | 'levels' | 'sentiments' | 'infoTypes',
-  value: string,
-): void {
+function toggleNewsFilter(dimension: 'topics' | 'levels' | 'sentiments', value: string): void {
   const target =
-    dimension === 'topics'
-      ? newsTopics
-      : dimension === 'levels'
-        ? newsLevels
-        : dimension === 'sentiments'
-          ? newsSentiments
-          : infoTypes
+    dimension === 'topics' ? newsTopics : dimension === 'levels' ? newsLevels : newsSentiments
   target.value = target.value.includes(value)
     ? target.value.filter((item) => item !== value)
     : [...target.value, value]
@@ -370,6 +368,7 @@ async function selectInfo(item: InfoItem): Promise<void> {
 }
 
 async function loadRelatedNews(summary: SummaryDetail): Promise<void> {
+  const requestId = newsDetailRequestId
   if (!summary.topics.length && !summary.date) {
     return
   }
@@ -401,14 +400,14 @@ async function loadRelatedNews(summary: SummaryDetail): Promise<void> {
       end,
       pageSize: 10,
     })
-    relatedNews.value = response.items
+    if (requestId === newsDetailRequestId) relatedNews.value = response.items
   } catch (error) {
     if (isAbortError(error)) {
       return
     }
-    relatedNews.value = []
+    if (requestId === newsDetailRequestId) relatedNews.value = []
   } finally {
-    relatedNewsLoading.value = false
+    if (requestId === newsDetailRequestId) relatedNewsLoading.value = false
   }
 }
 
@@ -536,11 +535,10 @@ function openEvent(item: NewsListItem): void {
   newsTopics.value = []
   newsLevels.value = []
   newsSentiments.value = []
-  infoTypes.value = ['news']
+  source.value = 'news'
   infoPage.value = 1
   infoItems.value = []
-  void loadInfo()
-  void selectInfo(newsToInfoItem(item))
+  void loadInfo(item)
 }
 
 function formatCount(value: number): string {
@@ -581,596 +579,627 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="news-center" data-testid="news-center-view">
-    <header class="macro-head">
-      <details class="data-note">
-        <summary>数据说明</summary>
-        <p>本页展示资讯与情绪数据，不含结构化宏观指标、经济日历或预测值与公布值对照。</p>
-      </details>
-    </header>
-
-    <nav class="section-switch" aria-label="宏观与事件子栏目">
-      <button type="button" :aria-pressed="activeSection === 'news'" @click="activeSection = 'news'">
-        <span>资讯</span><span class="switch-hint">按主题、类型和情绪筛选</span>
-      </button>
-      <button type="button" :aria-pressed="activeSection === 'sentiment'" @click="activeSection = 'sentiment'">
-        <span>主题与事件</span><span class="switch-hint">跟踪主题变化与相关事件</span>
+    <nav class="macro-nav" aria-label="宏观与事件子栏目">
+      <button
+        v-for="(label, key) in sections"
+        :key="key"
+        :aria-pressed="activeSection === key"
+        @click="activeSection = key"
+      >
+        {{ label }}
       </button>
     </nav>
+    <MacroCalendar v-if="activeSection === 'calendar'" />
+    <MacroIndicators v-if="activeSection === 'indicators'" />
     <div class="news-center__tabs">
       <div v-show="activeSection === 'news'">
         <div class="news-layout">
-          <div class="news-filters__sentiment">
-            <span class="news-filters__label">情绪</span>
-            <div class="news-filters__chips news-filters__chips--vertical">
-              <button
-                v-for="opt in SENTIMENT_OPTIONS"
-                :key="opt.value"
-                type="button"
-                class="news-chip"
-                :aria-pressed="newsSentiments.includes(opt.value)" :class="{ 'is-active': newsSentiments.includes(opt.value) }"
-                @click="toggleNewsFilter('sentiments', opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-            <span class="news-filters__label" style="margin-top: 12px">资讯类型</span>
-            <div class="news-filters__chips news-filters__chips--vertical">
+          <aside class="macro-rail">
+            <h4>资讯类型</h4>
+            <div class="macro-choice">
               <button
                 v-for="opt in INFO_TYPE_OPTIONS"
                 :key="opt.value"
-                type="button"
-                class="news-chip"
-                :aria-pressed="infoTypes.includes(opt.value)" :class="{ 'is-active': infoTypes.includes(opt.value) }"
-                @click="toggleNewsFilter('infoTypes', opt.value)"
+                :aria-pressed="source === opt.value"
+                @click="chooseSource(opt.value)"
               >
                 {{ opt.label }}
               </button>
             </div>
-            <div class="news-filters__row news-filters__row--topics">
-              <span class="news-filters__label">主题</span>
-              <div class="news-filters__chips">
+            <template v-if="!external">
+              <h4>情绪</h4>
+              <div class="macro-choice">
                 <button
-                  v-for="opt in TOPIC_OPTIONS"
-                  :key="opt.value"
-                  type="button"
-                  class="news-chip"
-                  :aria-pressed="newsTopics.includes(opt.value)" :class="{ 'is-active': newsTopics.includes(opt.value) }"
-                  @click="toggleNewsFilter('topics', opt.value)"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-            </div>
-            <div class="news-filters__row">
-              <span class="news-filters__label">层级</span>
-              <div class="news-filters__chips">
-                <button
-                  v-for="opt in LEVEL_OPTIONS"
-                  :key="opt.value"
-                  type="button"
-                  class="news-chip"
-                  :aria-pressed="newsLevels.includes(opt.value)" :class="{ 'is-active': newsLevels.includes(opt.value) }"
-                  @click="toggleNewsFilter('levels', opt.value)"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-            </div>
-          </div>
-          <div class="news-layout__main">
-        <div class="news-toolbar">
-          <el-input
-            v-model="newsKeyword"
-            class="news-toolbar__search"
-            placeholder="搜索标题或来源/机构"
-            clearable
-            @keyup.enter="searchInfo"
-          />
-          <el-date-picker
-            v-model="newsRange"
-            type="daterange"
-            value-format="YYYY-MM-DD"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            class="news-toolbar__range"
-          />
-          <el-button type="primary" @click="searchInfo">查询</el-button>
-          <el-button @click="resetInfo">重置</el-button>
-          <span v-if="metaSummary && !isIndexing" class="news-toolbar__stats">{{ metaSummary }}</span>
-        </div>
-
-        <el-alert
-          v-if="indexMissing"
-          class="news-center__alert"
-          type="warning"
-          :closable="false"
-          show-icon
-          title="未找到新闻数据文件（data/新闻/无标题.csv），请确认数据目录后重启后端"
-        />
-        <el-alert
-          v-else-if="indexFailed"
-          class="news-center__alert"
-          type="error"
-          :closable="false"
-          show-icon
-          title="新闻索引构建失败，请查看后端日志后重启服务"
-        />
-        <el-alert
-          v-else-if="isIndexing"
-          class="news-center__alert"
-          type="info"
-          :closable="false"
-          show-icon
-          :title="`新闻索引正在后台构建，已处理 ${(newsMeta?.indexed_rows ?? 0).toLocaleString('zh-CN')} 条；构建完成后可检索全部新闻`"
-        />
-        <el-alert
-          v-if="infoError"
-          class="news-center__alert"
-          type="error"
-          :closable="false"
-          show-icon
-          :title="infoError"
-        />
-
-        <div class="news-body">
-          <section class="news-list" v-loading="infoLoading">
-            <button
-              v-for="item in infoItems"
-              :key="item.key"
-              type="button"
-              class="news-item"
-              :class="{ 'news-item--active': item.key === selectedInfoKey }"
-              @click="selectInfo(item)"
-            >
-              <span class="news-item__title">
-                <el-tag
-                  size="small"
-                  :type="item.kind === 'news' ? '' : 'warning'"
-                  effect="plain"
-                  style="margin-right: 6px"
-                >{{ item.kind === 'news' ? '新闻' : '资金流' }}</el-tag>
-                {{ item.title }}
-              </span>
-              <span class="news-item__meta">
-                <span>{{ item.date || '日期未知' }}</span>
-                <span v-if="item.source">{{ item.source }}</span>
-                <span v-if="item.stocks.length" class="news-item__stocks">
-                  {{ item.stocks.length }} 只个股
-                </span>
-              </span>
-              <span v-if="item.sentiment || item.topics.length" class="news-item__tags">
-                <el-tag
-                  v-if="item.sentiment && SENTIMENT_TYPE[item.sentiment]"
-                  :type="SENTIMENT_TYPE[item.sentiment]"
-                  size="small"
-                  effect="light"
-                  round
-                >
-                  {{ SENTIMENT_OPTIONS.find((o) => o.value === item.sentiment)?.label ?? item.sentiment }}
-                </el-tag>
-                <el-tag
-                  v-for="topic in item.topics"
-                  :key="topic"
-                  size="small"
-                  effect="plain"
-                  round
-                >
-                  {{ TOPIC_LABEL[topic] ?? topic }}
-                </el-tag>
-              </span>
-            </button>
-
-            <el-empty
-              v-if="!infoItems.length && !infoLoading"
-              :description="isIndexing ? '索引构建中，暂无数据' : '没有匹配的资讯'"
-              :image-size="80"
-            />
-
-            <el-pagination
-              v-if="infoTotal > NEWS_PAGE_SIZE"
-              class="news-list__pagination"
-              layout="prev, pager, next"
-              small
-              :total="infoTotal"
-              :page-size="NEWS_PAGE_SIZE"
-              :current-page="infoPage"
-              @current-change="changeInfoPage"
-            />
-          </section>
-
-          <section class="news-detail" v-loading="infoDetailLoading">
-            <el-alert
-              v-if="infoDetailError"
-              type="error"
-              :closable="false"
-              show-icon
-              :title="infoDetailError"
-            />
-            <template v-else-if="infoDetail">
-              <h2 class="news-detail__title">{{ infoDetail.title }}</h2>
-              <div class="news-detail__meta">
-                <span>{{ infoDetail.date ?? '日期未知' }}</span>
-                <span v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).published_at_beijing">
-                  发布时间：{{ (infoDetail as NewsDetail).published_at_beijing }}
-                </span>
-                <span v-else-if="infoDetailKind === 'news'">具体发布时间未知（仅日期）</span>
-                <span
-                  v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).available_at_beijing"
-                  :title="'历史分析中最早允许使用的时刻（按可用时间口径估算）'"
-                >
-                  可用时间：{{ (infoDetail as NewsDetail).available_at_beijing }}
-                </span>
-                <span v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).source">
-                  来源：{{ (infoDetail as NewsDetail).source }}
-                </span>
-                <span v-else-if="infoDetailKind === 'summary' && (infoDetail as SummaryDetail).institution">
-                  机构：{{ (infoDetail as SummaryDetail).institution }}
-                </span>
-                <span v-if="infoDetail.market_level">
-                  层级：{{ LEVEL_LABEL[infoDetail.market_level] ?? infoDetail.market_level }}
-                </span>
-              </div>
-              <div v-if="infoDetail.sentiment || infoDetail.topics.length" class="news-detail__tags">
-                <el-tag
-                  v-if="infoDetail.sentiment && SENTIMENT_TYPE[infoDetail.sentiment]"
-                  :type="SENTIMENT_TYPE[infoDetail.sentiment]"
-                  effect="light"
-                  round
-                >
-                  {{ SENTIMENT_OPTIONS.find((o) => o.value === infoDetail!.sentiment)?.label ?? infoDetail!.sentiment }}
-                </el-tag>
-                <el-tag
-                  v-for="topic in infoDetail.topics"
-                  :key="topic"
-                  effect="plain"
-                  round
-                >
-                  {{ TOPIC_LABEL[topic] ?? topic }}
-                </el-tag>
-              </div>
-              <div v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).stocks.length" class="news-detail__stocks">
-                <el-tag
-                  v-for="code in (infoDetail as NewsDetail).stocks"
-                  :key="code"
-                  size="small"
-                  type="info"
-                  effect="plain"
-                >
-                  {{ code }}
-                </el-tag>
-              </div>
-              <div
-                v-if="infoDetailKind === 'news'"
-                class="news-detail__content"
-              >{{ (infoDetail as NewsDetail).content }}</div>
-              <div
-                v-else
-                class="news-detail__markdown"
-                v-html="infoContentHtml"
-              ></div>
-
-              <div v-if="infoDetailKind === 'summary'" class="related-news" v-loading="relatedNewsLoading">
-                <div class="related-news__title">相关新闻（{{ relatedNews.length }} 条）</div>
-                <el-empty
-                  v-if="!relatedNewsLoading && !relatedNews.length"
-                  description="近 7 天内未找到主题匹配的新闻"
-                  :image-size="60"
-                />
-                <ul v-else-if="relatedNews.length" class="related-news__list">
-                  <li
-                    v-for="rItem in relatedNews"
-                    :key="rItem.id"
-                    class="related-news__item"
-                    :class="{ 'is-expanded': expandedRelatedId === rItem.id }"
-                  >
-                    <button
-                      type="button"
-                      class="related-news__head"
-                      @click="toggleRelatedNews(rItem)"
-                    >
-                      <span class="related-news__meta">
-                        {{ rItem.date ?? '' }}
-                        <el-tag
-                          v-if="rItem.sentiment && SENTIMENT_TYPE[rItem.sentiment]"
-                          :type="SENTIMENT_TYPE[rItem.sentiment]"
-                          size="small"
-                          effect="light"
-                          round
-                          style="margin-left: 4px"
-                        >
-                          {{ SENTIMENT_OPTIONS.find((o) => o.value === rItem.sentiment)?.label ?? rItem.sentiment }}
-                        </el-tag>
-                      </span>
-                      <span class="related-news__title-text">{{ rItem.title }}</span>
-                      <span class="related-news__chev" aria-hidden="true"></span>
-                    </button>
-                    <div v-if="expandedRelatedId === rItem.id" class="related-news__expand">
-                      <div v-if="relatedNewsDetailLoading[rItem.id]" class="related-news__loading">
-                        正在加载新闻正文…
-                      </div>
-                      <template v-else-if="relatedNewsDetail[rItem.id]">
-                        <div class="related-news__expand-meta">
-                          <span>{{ relatedNewsDetail[rItem.id].date ?? '日期未知' }}</span>
-                          <span v-if="relatedNewsDetail[rItem.id].source">来源：{{ relatedNewsDetail[rItem.id].source }}</span>
-                          <span v-if="relatedNewsDetail[rItem.id].market_level">
-                            层级：{{ LEVEL_LABEL[relatedNewsDetail[rItem.id].market_level!] ?? relatedNewsDetail[rItem.id].market_level }}
-                          </span>
-                        </div>
-                        <div v-if="relatedNewsDetail[rItem.id].sentiment || relatedNewsDetail[rItem.id].topics.length" class="related-news__expand-tags">
-                          <el-tag
-                            v-if="relatedNewsDetail[rItem.id].sentiment && SENTIMENT_TYPE[relatedNewsDetail[rItem.id].sentiment!]"
-                            :type="SENTIMENT_TYPE[relatedNewsDetail[rItem.id].sentiment!]"
-                            effect="light"
-                            round
-                          >
-                            {{ SENTIMENT_OPTIONS.find((o) => o.value === relatedNewsDetail[rItem.id]!.sentiment)?.label ?? relatedNewsDetail[rItem.id]!.sentiment }}
-                          </el-tag>
-                          <el-tag
-                            v-for="topic in relatedNewsDetail[rItem.id].topics"
-                            :key="topic"
-                            effect="plain"
-                            round
-                          >
-                            {{ TOPIC_LABEL[topic] ?? topic }}
-                          </el-tag>
-                        </div>
-                        <div v-if="relatedNewsDetail[rItem.id].stocks.length" class="related-news__expand-stocks">
-                          <el-tag
-                            v-for="code in relatedNewsDetail[rItem.id].stocks"
-                            :key="code"
-                            size="small"
-                            type="info"
-                            effect="plain"
-                          >
-                            {{ code }}
-                          </el-tag>
-                        </div>
-                        <div class="related-news__expand-content">{{ relatedNewsDetail[rItem.id].content }}</div>
-                        <button type="button" class="related-news__collapse" @click="toggleRelatedNews(rItem)">
-                          收起
-                        </button>
-                      </template>
-                      <div v-else class="related-news__loading">新闻正文加载失败</div>
-                    </div>
-                  </li>
-                </ul>
-              </div>
-            </template>
-            <el-empty v-else description="选择左侧资讯查看正文" :image-size="100" />
-          </section>
-        </div>
-          </div>
-        </div>
-      </div>
-
-      <div v-show="activeSection === 'sentiment'">
-        <div v-if="SHOW_SENTIMENT_CHART" class="news-toolbar">
-          <el-select
-            v-model="sentimentTopic"
-            class="news-toolbar__filter"
-            @change="reloadSentimentSeries"
-          >
-            <el-option
-              v-for="opt in TOPIC_OPTIONS"
-              :key="opt.value"
-              :value="opt.value"
-              :label="opt.label"
-            />
-          </el-select>
-          <el-date-picker
-            v-model="sentimentRange"
-            type="daterange"
-            value-format="YYYY-MM-DD"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            class="news-toolbar__range"
-            :clearable="true"
-            @change="reloadSentimentSeries"
-          />
-          <el-radio-group v-model="sentimentBucket" size="default" @change="reloadSentimentSeries">
-            <el-radio-button value="week">按周</el-radio-button>
-            <el-radio-button value="day">按日</el-radio-button>
-          </el-radio-group>
-          <span v-if="sentimentSeries" class="news-toolbar__stats">
-            共 {{ sentimentSeries.points.length }} 个周期 · {{ sentimentSeries.summaries.length }} 条机构观点
-          </span>
-        </div>
-
-        <el-alert
-          v-if="sentimentError && SHOW_SENTIMENT_CHART"
-          class="news-center__alert"
-          type="error"
-          :closable="false"
-          show-icon
-          :title="sentimentError"
-        />
-
-        <section class="topic-section">
-          <div class="topic-section__head">
-            <div>
-              <h3 class="topic-section__title">主题情绪分布</h3>
-              <p class="topic-section__hint">
-                基于已有新闻标签统计。情绪标签只描述资讯文本倾向，不代表未来市场涨跌预测。
-              </p>
-            </div>
-          </div>
-
-          <div class="sentiment-topics" v-loading="sentimentOverviewLoading">
-            <div
-              v-for="topic in sentimentOverview?.topics ?? []"
-              :key="topic.topic"
-              class="sentiment-card"
-              :class="{ 'sentiment-card--active': topic.topic === sentimentTopic }"
-              role="button"
-              tabindex="0"
-              @click="selectSentimentTopic(topic.topic)"
-              @keydown.enter="selectSentimentTopic(topic.topic)"
-            >
-              <span class="sentiment-card__head-row">
-                <span class="sentiment-card__label">{{ TOPIC_LABEL[topic.topic] ?? topic.topic }}</span>
-                <span class="sentiment-card__total">{{ formatCount(topic.news_total) }} 条</span>
-              </span>
-              <span class="sentiment-card__stack" aria-hidden="true">
-                <i
-                  class="sentiment-card__stack-seg sentiment-card__stack-seg--bull"
-                  :style="{ width: share(topic.news_bullish, topic.news_total) }"
-                ></i>
-                <i
-                  class="sentiment-card__stack-seg sentiment-card__stack-seg--neutral"
-                  :style="{ width: share(topic.news_neutral, topic.news_total) }"
-                ></i>
-                <i
-                  class="sentiment-card__stack-seg sentiment-card__stack-seg--bear"
-                  :style="{ width: share(topic.news_bearish, topic.news_total) }"
-                ></i>
-              </span>
-              <span class="sentiment-card__ratio">
-                利好 {{ shareText(topic.news_bullish, topic.news_total) }} ·
-                中性 {{ shareText(topic.news_neutral, topic.news_total) }} ·
-                利空 {{ shareText(topic.news_bearish, topic.news_total) }}
-              </span>
-
-              <button
-                type="button"
-                class="sentiment-card__toggle"
-                @click.stop="toggleTopicDetail(topic.topic)"
-              >
-                {{ isTopicExpanded(topic.topic) ? '收起明细' : '展开明细' }}
-              </button>
-
-              <div v-if="isTopicExpanded(topic.topic)" class="sentiment-card__detail">
-                <span class="sentiment-card__legend">
-                  <span class="sentiment-card__legend-item">
-                    <i class="sentiment-card__dot sentiment-card__dot--bull"></i>
-                    利好 {{ formatCount(topic.news_bullish) }}
-                  </span>
-                  <span class="sentiment-card__legend-item">
-                    <i class="sentiment-card__dot sentiment-card__dot--neutral"></i>
-                    中性 {{ formatCount(topic.news_neutral) }}
-                  </span>
-                  <span class="sentiment-card__legend-item">
-                    <i class="sentiment-card__dot sentiment-card__dot--bear"></i>
-                    利空 {{ formatCount(topic.news_bearish) }}
-                  </span>
-                </span>
-                <span class="sentiment-card__meta sentiment-card__meta--summary">
-                  机构摘要 {{ formatCount(topic.summary_total) }} 篇 · 利好
-                  {{ formatCount(topic.summary_bullish) }} / 利空
-                  {{ formatCount(topic.summary_bearish) }}
-                </span>
-              </div>
-            </div>
-            <el-empty
-              v-if="!sentimentOverviewLoading && !(sentimentOverview?.topics?.length)"
-              description="暂无主题情绪概览"
-              :image-size="60"
-            />
-          </div>
-        </section>
-
-        <div v-if="SHOW_SENTIMENT_CHART" class="sentiment-chart-wrap" v-loading="sentimentLoading">
-          <SentimentChart
-            :points="sentimentSeries?.points ?? []"
-            :summaries="sentimentSeries?.summaries ?? []"
-          />
-        </div>
-
-        <section class="event-section">
-          <div class="event-section__head">
-            <div>
-              <h3 class="event-section__title">重要市场事件</h3>
-              <p class="event-section__hint">
-                直接复用已有财经资讯，不构造经济日历、宏观指标或机构观点；点击事件查看原文。
-              </p>
-            </div>
-            <div class="event-filters">
-              <el-select
-                v-model="eventTopic"
-                class="event-filter"
-                placeholder="全部类别"
-                clearable
-                @change="loadEvents"
-              >
-                <el-option
-                  v-for="opt in TOPIC_OPTIONS"
-                  :key="opt.value"
-                  :value="opt.value"
-                  :label="opt.label"
-                />
-              </el-select>
-              <el-select
-                v-model="eventSentiment"
-                class="event-filter"
-                placeholder="全部情绪"
-                clearable
-                @change="loadEvents"
-              >
-                <el-option
                   v-for="opt in SENTIMENT_OPTIONS"
                   :key="opt.value"
-                  :value="opt.value"
-                  :label="opt.label"
-                />
-              </el-select>
+                  :aria-pressed="newsSentiments.includes(opt.value)"
+                  @click="toggleNewsFilter('sentiments', opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+              <div class="news-filters__row news-filters__row--topics">
+                <span class="news-filters__label">主题</span>
+                <div class="news-filters__chips">
+                  <button
+                    v-for="opt in TOPIC_OPTIONS"
+                    :key="opt.value"
+                    type="button"
+                    class="news-chip"
+                    :aria-pressed="newsTopics.includes(opt.value)"
+                    :class="{ 'is-active': newsTopics.includes(opt.value) }"
+                    @click="toggleNewsFilter('topics', opt.value)"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
+              <div class="news-filters__row">
+                <span class="news-filters__label">层级</span>
+                <div class="news-filters__chips">
+                  <button
+                    v-for="opt in LEVEL_OPTIONS"
+                    :key="opt.value"
+                    type="button"
+                    class="news-chip"
+                    :aria-pressed="newsLevels.includes(opt.value)"
+                    :class="{ 'is-active': newsLevels.includes(opt.value) }"
+                    @click="toggleNewsFilter('levels', opt.value)"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
+            </template>
+          </aside>
+          <SocialFeed v-if="external" :kind="source" />
+          <div v-else class="news-layout__main">
+            <div class="news-toolbar">
+              <el-input
+                v-model="newsKeyword"
+                class="news-toolbar__search"
+                placeholder="搜索标题或来源/机构"
+                clearable
+                @keyup.enter="searchInfo"
+              />
               <el-date-picker
-                v-model="eventRange"
+                v-model="newsRange"
                 type="daterange"
                 value-format="YYYY-MM-DD"
                 start-placeholder="开始日期"
                 end-placeholder="结束日期"
-                class="event-range"
-                @change="loadEvents"
+                class="news-toolbar__range"
               />
+              <el-button type="primary" @click="searchInfo">查询</el-button>
+              <el-button @click="resetInfo">重置</el-button>
+              <span class="news-toolbar__stats" :title="source === 'news' ? metaSummary : ''"
+                >{{ infoTotal.toLocaleString('zh-CN') }} 条</span
+              >
             </div>
+
+            <el-alert
+              v-if="source === 'news' && indexMissing"
+              class="news-center__alert"
+              type="warning"
+              :closable="false"
+              show-icon
+              title="未找到新闻数据文件（data/新闻/无标题.csv），请确认数据目录后重启后端"
+            />
+            <el-alert
+              v-else-if="source === 'news' && indexFailed"
+              class="news-center__alert"
+              type="error"
+              :closable="false"
+              show-icon
+              title="新闻索引构建失败，请查看后端日志后重启服务"
+            />
+            <el-alert
+              v-else-if="source === 'news' && isIndexing"
+              class="news-center__alert"
+              type="info"
+              :closable="false"
+              show-icon
+              :title="`新闻索引正在后台构建，已处理 ${(newsMeta?.indexed_rows ?? 0).toLocaleString('zh-CN')} 条；构建完成后可检索全部新闻`"
+            />
+            <el-alert
+              v-if="infoError"
+              class="news-center__alert"
+              type="error"
+              :closable="false"
+              show-icon
+              :title="infoError"
+            />
+
+            <div class="news-body">
+              <section :key="infoPage" class="news-list" v-loading="infoLoading">
+                <button
+                  v-for="item in infoItems"
+                  :key="item.key"
+                  type="button"
+                  class="news-item"
+                  :class="{ 'news-item--active': item.key === selectedInfoKey }"
+                  @click="selectInfo(item)"
+                >
+                  <span class="news-item__title">
+                    <el-tag
+                      size="small"
+                      :type="item.kind === 'news' ? '' : 'warning'"
+                      effect="plain"
+                      style="margin-right: 6px"
+                      >{{ item.kind === 'news' ? '新闻' : '资金流' }}</el-tag
+                    >
+                    {{ item.title }}
+                  </span>
+                  <span class="news-item__meta">
+                    <span>{{ item.date || '日期未知' }}</span>
+                    <span v-if="item.source">{{ item.source }}</span>
+                    <span v-if="item.stocks.length" class="news-item__stocks">
+                      {{ item.stocks.length }} 只个股
+                    </span>
+                  </span>
+                </button>
+
+                <el-empty
+                  v-if="!infoItems.length && !infoLoading"
+                  :description="isIndexing ? '索引构建中，暂无数据' : '没有匹配的资讯'"
+                  :image-size="80"
+                />
+
+                <el-pagination
+                  v-if="infoTotal > NEWS_PAGE_SIZE"
+                  class="news-list__pagination"
+                  layout="prev, pager, next"
+                  small
+                  :total="infoTotal"
+                  :page-size="NEWS_PAGE_SIZE"
+                  :current-page="infoPage"
+                  @current-change="changeInfoPage"
+                />
+              </section>
+
+              <section :key="selectedInfoKey" class="news-detail" v-loading="infoDetailLoading">
+                <el-alert
+                  v-if="infoDetailError"
+                  type="error"
+                  :closable="false"
+                  show-icon
+                  :title="infoDetailError"
+                />
+                <template v-else-if="infoDetail">
+                  <h2 class="news-detail__title">{{ infoDetail.title }}</h2>
+                  <div class="news-detail__meta">
+                    <span
+                      v-if="
+                        infoDetailKind === 'summary' || !(infoDetail as NewsDetail).published_at_beijing
+                      "
+                      >{{ infoDetail.date ?? '日期未知' }}</span
+                    >
+                    <span
+                      v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).published_at_beijing"
+                    >
+                      发布时间：{{ (infoDetail as NewsDetail).published_at_beijing }}
+                    </span>
+                    <span v-else-if="infoDetailKind === 'news'">具体发布时间未知（仅日期）</span>
+                    <span
+                      v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).available_at_beijing"
+                      :title="'历史分析中最早允许使用的时刻（按可用时间口径估算）'"
+                    >
+                      可用时间：{{ (infoDetail as NewsDetail).available_at_beijing }}
+                    </span>
+                    <span v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).source">
+                      来源：{{ (infoDetail as NewsDetail).source }}
+                    </span>
+                    <span
+                      v-else-if="
+                        infoDetailKind === 'summary' && (infoDetail as SummaryDetail).institution
+                      "
+                    >
+                      机构：{{ (infoDetail as SummaryDetail).institution }}
+                    </span>
+                    <span v-if="infoDetail.market_level">
+                      层级：{{ LEVEL_LABEL[infoDetail.market_level] ?? infoDetail.market_level }}
+                    </span>
+                  </div>
+                  <div v-if="infoDetail.sentiment || infoDetail.topics.length" class="news-detail__tags">
+                    <el-tag
+                      v-if="infoDetail.sentiment && SENTIMENT_TYPE[infoDetail.sentiment]"
+                      :type="SENTIMENT_TYPE[infoDetail.sentiment]"
+                      effect="light"
+                      round
+                    >
+                      {{
+                        SENTIMENT_OPTIONS.find((o) => o.value === infoDetail!.sentiment)?.label ??
+                        infoDetail!.sentiment
+                      }}
+                    </el-tag>
+                    <el-tag v-for="topic in infoDetail.topics" :key="topic" effect="plain" round>
+                      {{ TOPIC_LABEL[topic] ?? topic }}
+                    </el-tag>
+                  </div>
+                  <div
+                    v-if="infoDetailKind === 'news' && (infoDetail as NewsDetail).stocks.length"
+                    class="news-detail__stocks"
+                  >
+                    <span>关联代码</span>
+                    <el-tag
+                      v-for="code in (infoDetail as NewsDetail).stocks"
+                      :key="code"
+                      size="small"
+                      type="info"
+                      effect="plain"
+                    >
+                      {{ code }}
+                    </el-tag>
+                  </div>
+                  <div v-if="infoDetailKind === 'news'" class="news-detail__content">
+                    {{ (infoDetail as NewsDetail).content }}
+                  </div>
+                  <div v-else class="news-detail__markdown" v-html="infoContentHtml"></div>
+
+                  <div
+                    v-if="infoDetailKind === 'summary'"
+                    class="related-news"
+                    v-loading="relatedNewsLoading"
+                  >
+                    <div class="related-news__title">相关新闻（{{ relatedNews.length }} 条）</div>
+                    <el-empty
+                      v-if="!relatedNewsLoading && !relatedNews.length"
+                      description="近 7 天内未找到主题匹配的新闻"
+                      :image-size="60"
+                    />
+                    <ul v-else-if="relatedNews.length" class="related-news__list">
+                      <li
+                        v-for="rItem in relatedNews"
+                        :key="rItem.id"
+                        class="related-news__item"
+                        :class="{ 'is-expanded': expandedRelatedId === rItem.id }"
+                      >
+                        <button
+                          type="button"
+                          class="related-news__head"
+                          @click="toggleRelatedNews(rItem)"
+                        >
+                          <span class="related-news__meta">
+                            {{ rItem.date ?? '' }}
+                            <el-tag
+                              v-if="rItem.sentiment && SENTIMENT_TYPE[rItem.sentiment]"
+                              :type="SENTIMENT_TYPE[rItem.sentiment]"
+                              size="small"
+                              effect="light"
+                              round
+                              style="margin-left: 4px"
+                            >
+                              {{
+                                SENTIMENT_OPTIONS.find((o) => o.value === rItem.sentiment)?.label ??
+                                rItem.sentiment
+                              }}
+                            </el-tag>
+                          </span>
+                          <span class="related-news__title-text">{{ rItem.title }}</span>
+                          <span class="related-news__chev" aria-hidden="true"></span>
+                        </button>
+                        <div v-if="expandedRelatedId === rItem.id" class="related-news__expand">
+                          <div v-if="relatedNewsDetailLoading[rItem.id]" class="related-news__loading">
+                            正在加载新闻正文…
+                          </div>
+                          <template v-else-if="relatedNewsDetail[rItem.id]">
+                            <div class="related-news__expand-meta">
+                              <span>{{ relatedNewsDetail[rItem.id].date ?? '日期未知' }}</span>
+                              <span v-if="relatedNewsDetail[rItem.id].source"
+                                >来源：{{ relatedNewsDetail[rItem.id].source }}</span
+                              >
+                              <span v-if="relatedNewsDetail[rItem.id].market_level">
+                                层级：{{
+                                  LEVEL_LABEL[relatedNewsDetail[rItem.id].market_level!] ??
+                                  relatedNewsDetail[rItem.id].market_level
+                                }}
+                              </span>
+                            </div>
+                            <div
+                              v-if="
+                                relatedNewsDetail[rItem.id].sentiment ||
+                                relatedNewsDetail[rItem.id].topics.length
+                              "
+                              class="related-news__expand-tags"
+                            >
+                              <el-tag
+                                v-if="
+                                  relatedNewsDetail[rItem.id].sentiment &&
+                                  SENTIMENT_TYPE[relatedNewsDetail[rItem.id].sentiment!]
+                                "
+                                :type="SENTIMENT_TYPE[relatedNewsDetail[rItem.id].sentiment!]"
+                                effect="light"
+                                round
+                              >
+                                {{
+                                  SENTIMENT_OPTIONS.find(
+                                    (o) => o.value === relatedNewsDetail[rItem.id]!.sentiment,
+                                  )?.label ?? relatedNewsDetail[rItem.id]!.sentiment
+                                }}
+                              </el-tag>
+                              <el-tag
+                                v-for="topic in relatedNewsDetail[rItem.id].topics"
+                                :key="topic"
+                                effect="plain"
+                                round
+                              >
+                                {{ TOPIC_LABEL[topic] ?? topic }}
+                              </el-tag>
+                            </div>
+                            <div
+                              v-if="relatedNewsDetail[rItem.id].stocks.length"
+                              class="related-news__expand-stocks"
+                            >
+                              <el-tag
+                                v-for="code in relatedNewsDetail[rItem.id].stocks"
+                                :key="code"
+                                size="small"
+                                type="info"
+                                effect="plain"
+                              >
+                                {{ code }}
+                              </el-tag>
+                            </div>
+                            <div class="related-news__expand-content">
+                              {{ relatedNewsDetail[rItem.id].content }}
+                            </div>
+                            <button
+                              type="button"
+                              class="related-news__collapse"
+                              @click="toggleRelatedNews(rItem)"
+                            >
+                              收起
+                            </button>
+                          </template>
+                          <div v-else class="related-news__loading">新闻正文加载失败</div>
+                        </div>
+                      </li>
+                    </ul>
+                  </div>
+                </template>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="activeSection === 'sentiment'">
+        <MacroTopics :topics="TOPIC_OPTIONS" :end="newsMeta?.max_date" @open="openEvent" />
+        <details class="topic-history">
+          <summary>历史主题统计与事件筛选</summary>
+          <div v-if="SHOW_SENTIMENT_CHART" class="news-toolbar">
+            <el-select
+              v-model="sentimentTopic"
+              class="news-toolbar__filter"
+              @change="reloadSentimentSeries"
+            >
+              <el-option
+                v-for="opt in TOPIC_OPTIONS"
+                :key="opt.value"
+                :value="opt.value"
+                :label="opt.label"
+              />
+            </el-select>
+            <el-date-picker
+              v-model="sentimentRange"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              start-placeholder="开始日期"
+              end-placeholder="结束日期"
+              class="news-toolbar__range"
+              :clearable="true"
+              @change="reloadSentimentSeries"
+            />
+            <el-radio-group v-model="sentimentBucket" size="default" @change="reloadSentimentSeries">
+              <el-radio-button value="week">按周</el-radio-button>
+              <el-radio-button value="day">按日</el-radio-button>
+            </el-radio-group>
+            <span v-if="sentimentSeries" class="news-toolbar__stats">
+              共 {{ sentimentSeries.points.length }} 个周期 ·
+              {{ sentimentSeries.summaries.length }} 条机构观点
+            </span>
           </div>
 
           <el-alert
-            v-if="eventError"
+            v-if="sentimentError && SHOW_SENTIMENT_CHART"
             class="news-center__alert"
             type="error"
             :closable="false"
             show-icon
-            :title="eventError"
+            :title="sentimentError"
           />
 
-          <div v-loading="eventLoading" class="event-list">
-            <button
-              v-for="item in eventItems"
-              :key="item.id"
-              type="button"
-              class="event-item"
-              @click="openEvent(item)"
-            >
-              <span class="event-item__date">{{ item.date ?? '日期未知' }}</span>
-              <span class="event-item__main">
-                <span class="event-item__title">{{ item.title }}</span>
-                <span class="event-item__meta">
-                  <span v-if="item.source">{{ item.source }}</span>
-                  <span v-for="topic in item.topics" :key="topic">
-                    {{ TOPIC_LABEL[topic] ?? topic }}
-                  </span>
+          <section class="topic-section">
+            <div class="topic-section__head">
+              <div>
+                <h3 class="topic-section__title">主题情绪分布</h3>
+                <p class="topic-section__hint">
+                  基于已有新闻标签统计。情绪标签只描述资讯文本倾向，不代表未来市场涨跌预测。
+                </p>
+              </div>
+            </div>
+
+            <div class="sentiment-topics" v-loading="sentimentOverviewLoading">
+              <div
+                v-for="topic in sentimentOverview?.topics ?? []"
+                :key="topic.topic"
+                class="sentiment-card"
+                :class="{ 'sentiment-card--active': topic.topic === sentimentTopic }"
+                role="button"
+                tabindex="0"
+                @click="selectSentimentTopic(topic.topic)"
+                @keydown.enter="selectSentimentTopic(topic.topic)"
+              >
+                <span class="sentiment-card__head-row">
+                  <span class="sentiment-card__label">{{
+                    TOPIC_LABEL[topic.topic] ?? topic.topic
+                  }}</span>
+                  <span class="sentiment-card__total">{{ formatCount(topic.news_total) }} 条</span>
                 </span>
-              </span>
-              <span class="event-item__tags">
-                <el-tag
-                  v-if="item.sentiment && SENTIMENT_TYPE[item.sentiment]"
-                  :type="SENTIMENT_TYPE[item.sentiment]"
-                  size="small"
-                  effect="light"
-                  round
+                <span class="sentiment-card__stack" aria-hidden="true">
+                  <i
+                    class="sentiment-card__stack-seg sentiment-card__stack-seg--bull"
+                    :style="{ width: share(topic.news_bullish, topic.news_total) }"
+                  ></i>
+                  <i
+                    class="sentiment-card__stack-seg sentiment-card__stack-seg--neutral"
+                    :style="{ width: share(topic.news_neutral, topic.news_total) }"
+                  ></i>
+                  <i
+                    class="sentiment-card__stack-seg sentiment-card__stack-seg--bear"
+                    :style="{ width: share(topic.news_bearish, topic.news_total) }"
+                  ></i>
+                </span>
+                <span class="sentiment-card__ratio">
+                  利好 {{ shareText(topic.news_bullish, topic.news_total) }} · 中性
+                  {{ shareText(topic.news_neutral, topic.news_total) }} · 利空
+                  {{ shareText(topic.news_bearish, topic.news_total) }}
+                </span>
+
+                <button
+                  type="button"
+                  class="sentiment-card__toggle"
+                  @click.stop="toggleTopicDetail(topic.topic)"
                 >
-                  {{ SENTIMENT_OPTIONS.find((o) => o.value === item.sentiment)?.label ?? item.sentiment }}
-                </el-tag>
-                <span class="event-item__action">查看正文 →</span>
-              </span>
-            </button>
-            <el-empty
-              v-if="!eventLoading && !eventItems.length"
-              description="暂无匹配的重要事件"
-              :image-size="70"
+                  {{ isTopicExpanded(topic.topic) ? '收起明细' : '展开明细' }}
+                </button>
+
+                <div v-if="isTopicExpanded(topic.topic)" class="sentiment-card__detail">
+                  <span class="sentiment-card__legend">
+                    <span class="sentiment-card__legend-item">
+                      <i class="sentiment-card__dot sentiment-card__dot--bull"></i>
+                      利好 {{ formatCount(topic.news_bullish) }}
+                    </span>
+                    <span class="sentiment-card__legend-item">
+                      <i class="sentiment-card__dot sentiment-card__dot--neutral"></i>
+                      中性 {{ formatCount(topic.news_neutral) }}
+                    </span>
+                    <span class="sentiment-card__legend-item">
+                      <i class="sentiment-card__dot sentiment-card__dot--bear"></i>
+                      利空 {{ formatCount(topic.news_bearish) }}
+                    </span>
+                  </span>
+                  <span class="sentiment-card__meta sentiment-card__meta--summary">
+                    机构摘要 {{ formatCount(topic.summary_total) }} 篇 · 利好
+                    {{ formatCount(topic.summary_bullish) }} / 利空
+                    {{ formatCount(topic.summary_bearish) }}
+                  </span>
+                </div>
+              </div>
+              <el-empty
+                v-if="!sentimentOverviewLoading && !sentimentOverview?.topics?.length"
+                description="暂无主题情绪概览"
+                :image-size="60"
+              />
+            </div>
+          </section>
+
+          <div v-if="SHOW_SENTIMENT_CHART" class="sentiment-chart-wrap" v-loading="sentimentLoading">
+            <SentimentChart
+              :points="sentimentSeries?.points ?? []"
+              :summaries="sentimentSeries?.summaries ?? []"
             />
           </div>
-        </section>
+
+          <section class="event-section">
+            <div class="event-section__head">
+              <div>
+                <h3 class="event-section__title">重要市场事件</h3>
+                <p class="event-section__hint">
+                  直接复用已有财经资讯，不构造经济日历、宏观指标或机构观点；点击事件查看原文。
+                </p>
+              </div>
+              <div class="event-filters">
+                <el-select
+                  v-model="eventTopic"
+                  class="event-filter"
+                  placeholder="全部类别"
+                  clearable
+                  @change="loadEvents"
+                >
+                  <el-option
+                    v-for="opt in TOPIC_OPTIONS"
+                    :key="opt.value"
+                    :value="opt.value"
+                    :label="opt.label"
+                  />
+                </el-select>
+                <el-select
+                  v-model="eventSentiment"
+                  class="event-filter"
+                  placeholder="全部情绪"
+                  clearable
+                  @change="loadEvents"
+                >
+                  <el-option
+                    v-for="opt in SENTIMENT_OPTIONS"
+                    :key="opt.value"
+                    :value="opt.value"
+                    :label="opt.label"
+                  />
+                </el-select>
+                <el-date-picker
+                  v-model="eventRange"
+                  type="daterange"
+                  value-format="YYYY-MM-DD"
+                  start-placeholder="开始日期"
+                  end-placeholder="结束日期"
+                  class="event-range"
+                  @change="loadEvents"
+                />
+              </div>
+            </div>
+
+            <el-alert
+              v-if="eventError"
+              class="news-center__alert"
+              type="error"
+              :closable="false"
+              show-icon
+              :title="eventError"
+            />
+
+            <div v-loading="eventLoading" class="event-list">
+              <button
+                v-for="item in eventItems"
+                :key="item.id"
+                type="button"
+                class="event-item"
+                @click="openEvent(item)"
+              >
+                <span class="event-item__date">{{ item.date ?? '日期未知' }}</span>
+                <span class="event-item__main">
+                  <span class="event-item__title">{{ item.title }}</span>
+                  <span class="event-item__meta">
+                    <span v-if="item.source">{{ item.source }}</span>
+                    <span v-for="topic in item.topics" :key="topic">
+                      {{ TOPIC_LABEL[topic] ?? topic }}
+                    </span>
+                  </span>
+                </span>
+                <span class="event-item__tags">
+                  <el-tag
+                    v-if="item.sentiment && SENTIMENT_TYPE[item.sentiment]"
+                    :type="SENTIMENT_TYPE[item.sentiment]"
+                    size="small"
+                    effect="light"
+                    round
+                  >
+                    {{
+                      SENTIMENT_OPTIONS.find((o) => o.value === item.sentiment)?.label ?? item.sentiment
+                    }}
+                  </el-tag>
+                  <span class="event-item__action">查看正文 →</span>
+                </span>
+              </button>
+              <el-empty
+                v-if="!eventLoading && !eventItems.length"
+                description="暂无匹配的重要事件"
+                :image-size="70"
+              />
+            </div>
+          </section>
+        </details>
       </div>
     </div>
   </div>
@@ -1181,8 +1210,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
 }
-
-
 
 .news-center__alert {
   margin-bottom: 12px;
@@ -1682,7 +1709,9 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
   font-size: 13px;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
+  transition:
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .related-news__collapse:hover {
@@ -1713,7 +1742,9 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
   border-radius: 8px;
   cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .sentiment-card:hover {
@@ -1926,7 +1957,9 @@ onBeforeUnmount(() => {
   background: var(--bg-panel);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .event-item:hover {

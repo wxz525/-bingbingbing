@@ -29,11 +29,11 @@ const props = withDefaults(
   { visible: true, initialKey: null, initialTab: null },
 )
 
-const TABS: { key: ResearchTab; label: string; hint: string }[] = [
-  { key: 'correlation', label: '相关性分析', hint: '资产相关性矩阵 · 滚动相关性' },
-  { key: 'compare', label: '多资产对比', hint: '标准化走势 · 收益与波动' },
-  { key: 'ratios', label: '比值与利差', hint: '商品比值 · 风格比值 · 期限利差' },
-  { key: 'scenario', label: '市场情境研究', hint: '滚动收益 × 波动率 · 规则型分类' },
+const TABS: { key: ResearchTab; label: string }[] = [
+  { key: 'correlation', label: '相关性分析' },
+  { key: 'compare', label: '多资产对比' },
+  { key: 'ratios', label: '比值与利差' },
+  { key: 'scenario', label: '市场情境研究' },
 ]
 
 const activeTab = ref<ResearchTab>(props.initialTab ?? 'correlation')
@@ -97,7 +97,6 @@ watch(
         @click="activeTab = tab.key"
       >
         <span class="research-tab__label">{{ tab.label }}</span>
-        <span class="research-tab__hint">{{ tab.hint }}</span>
       </button>
     </nav>
 
@@ -252,8 +251,4 @@ watch(
   color: var(--select-text);
 }
 
-.research-tab__hint {
-  font-size: var(--fs-aux);
-  color: var(--text-muted);
-}
 </style>

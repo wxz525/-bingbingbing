@@ -23,6 +23,7 @@ from app.config import get_settings
 from app.errors import register_exception_handlers
 from app.futures_turnover_repository import FuturesTurnoverRepository
 from app.futures_turnover_service import FuturesTurnoverService
+from app.index_bootstrap import ensure_indexes
 from app.indicator_repository import IndicatorRepository
 from app.indicator_service import IndicatorService
 from app.market_repository import MarketDataRepository
@@ -208,6 +209,8 @@ def create_app() -> FastAPI:
     news_repository.start_background_build()
     # 索引已就绪时预热全表统计缓存（meta / 情绪总览），首屏不再等待数秒扫描。
     threading.Thread(target=news_repository.warm_caches, name="news-cache-warm", daemon=True).start()
+    # 新环境首次启动时索引库可能不存在，后台从 data/ 原始表格自动重建，避免页面直接 500。
+    threading.Thread(target=ensure_indexes, args=(settings,), name="index-bootstrap", daemon=True).start()
     return application
 
 

@@ -90,6 +90,8 @@ docker compose --profile init run --rm data-init
 
 它依次执行 `backend/app/scripts/import_*.py`，把 `data/` 下的 `目标资产价格变量/`、`指标集1_数据.xlsx`、`日历数据.xlsx`、`公众号.xlsx`、`商品期货日成交额.xlsx`、`科技.csv`、`全球资金信息摘要/` 导入 `/app/cache/*.db`。其中新闻索引由后端启动后在后台线程自动构建（首次打开资讯页稍慢），无需此步；研报索引必须由本步骤导入。
 
+> 本地（非容器）启动时无需手工导入：后端启动后会检查各索引库，缺失的会在后台从 `data/` 原始表格自动重建（已存在的跳过），日志前缀为 `[app.index_bootstrap]`。若原始表格也不存在，对应页面为空并打印跳过原因。
+
 ### 2. ETL 建库入库（可选）
 
 建表脚本 `data‑etl/sql/01_mysql_ddl.sql`、`02_clickhouse_ddl.sql` **都含 `DROP TABLE IF EXISTS`**，属“重建式”脚本：重复执行会清空同名表。因此编排**不会**在 `up` 时自动执行它们，而是提供带保护的一次性服务：

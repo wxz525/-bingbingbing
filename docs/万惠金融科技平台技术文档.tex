@@ -1,0 +1,247 @@
+% !TeX program = xelatex
+% UTF-8. Compile with XeLaTeX twice or Tectonic.
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec,xeCJK,geometry,amsmath,booktabs,tabularx,fancyhdr}
+\geometry{left=25mm,right=25mm,top=25mm,bottom=24mm,headheight=16pt,headsep=8mm,footskip=12mm}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{\setmainfont{TeX Gyre Termes}}
+\IfFontExistsTF{Consolas}{\setmonofont{Consolas}[Scale=0.92]}{\setmonofont{Latin Modern Mono}[Scale=0.9]}
+\IfFontExistsTF{SimSun}{\setCJKmainfont{SimSun}[BoldFont=SimHei]}{\setCJKmainfont{FandolSong-Regular.otf}[BoldFont=FandolHei-Regular.otf]}
+\IfFontExistsTF{SimSun}{\setCJKmonofont{SimSun}}{\setCJKmonofont{FandolSong-Regular.otf}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small 万惠金融科技平台}\fancyhead[R]{\small 技术文档}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\renewcommand{\baselinestretch}{1.36}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.35}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{{\small\ttfamily\detokenize{#1}}}
+\newcommand{\chap}[2]{\clearpage{\fontsize{19}{26}\selectfont\bfseries #1\quad #2\par}\vspace{4pt}}
+\newcommand{\sub}[1]{\par\addvspace{10pt}{\fontsize{13}{18}\selectfont\bfseries #1\par}\nopagebreak}
+\newcommand{\note}[1]{\par{\small #1\par}}
+\newcommand{\starttable}{\par\begingroup\small}
+\newcommand{\stoptable}{\par\endgroup}
+\raggedbottom
+\begin{document}
+\thispagestyle{plain}
+{\fontsize{23}{32}\selectfont\bfseries 万惠金融科技平台技术文档\par}
+{\small 多资产市场监测与配置研究系统}\par
+\vspace{2pt}\hrule\vspace{6pt}
+\sub{1\quad 系统目标与使用流程}
+万惠面向多资产研究，支持从发现市场异动、查阅同期信息，到比较资产表现和模拟组合配置的完整过程。以沪深300为例，用户可以先查看指数走势，再查明预警触发原因，筛选当日新闻，最后将指数与标普500放在相同的交易日期上比较。
+
+\starttable
+\begin{tabularx}{\linewidth}{@{}l l Y@{}}
+\toprule
+功能入口 & 前端主视图（省略 .vue） & 主要操作与输出\\ \midrule
+市场总览 & \code{MarketOverviewView} & 切换自选资产，查看价格、区间极值与风险摘要。\\
+市场监控 & \code{MarketMonitorView} & 比较行情、查看排行，追溯预警规则与日期。\\
+宏观与事件 & \code{NewsCenterView} & 检索资讯正文，核对日历、指标及期货成交额。\\
+关联研究 & \code{RelationshipResearchView} & 计算相关性、比值与利差，比较历史情境。\\
+投资组合 & \code{PortfolioView} & 设置预算与权重，比较组合净值和基准。\\
+\bottomrule
+\end{tabularx}
+\stoptable
+\sub{1.1\quad 请求如何到达数据层}
+在容器部署中，Nginx 提供 Vue 3 静态页面，并将以 \code{/api/} 开头的请求转发至 FastAPI。后端依据路由选择业务服务，服务调用对应的数据访问类读取 SQLite。前端根据响应中的日期、数值和字段类型生成图表，并在浏览器中完成相关性和投资组合等派生计算。
+
+以市场总览选中资产为例，\code{frontend/src/api/market.ts} 中的 \code{getMarketSeries} 请求单资产序列。后端 \code{api.py} 接收资产名，交给 \code{MarketService} 和 \code{MarketDataRepository} 查询。用户改变展示区间后，界面按区间内的有效观测重新计算摘要。
+\sub{1.2\quad 模块之间如何共享状态}
+\code{frontend/src/App.vue} 管理五个主视图，首次访问时挂载，后续通过显示与隐藏切换。这样从研究页返回行情页时，已挂载组件可以保留选择状态。\code{utils/urlState.ts} 读写地址栏查询参数，\code{api/http.ts} 统一处理请求地址和接口错误。
+\sub{1.3\quad 计算位置与复现条件}
+同一资产在不同页面上可以有不同的统计口径。行情排行按各自区间首尾价格计算，相关性和组合模拟则需要先对齐日期。复现某一结果时，应记录资产代码、起止日期、字段类型、有效样本数及窗口参数。
+\note{下文前端相对路径以 \code{frontend/src/} 为起点，后端相对路径以 \code{backend/app/} 为起点。}
+
+\chap{2}{数据来源、索引与存储}
+\sub{2.1\quad 网站读取的数据}
+系统按数据源建立独立的 SQLite 索引。下表列出本版本本地数据快照的记录数及对应入口。各类数据的计量单位不同，行情行数表示资产与日期的组合，资讯行数表示文档数量。
+
+\starttable
+\begin{tabularx}{\linewidth}{@{}l r l Y@{}}
+\toprule
+数据源 & 记录数 & 主要数据表 & 页面用途\\ \midrule
+目标资产价格 & 314,318 & \code{market_series} & 39 项资产的历史行情\\
+新闻 & 900,704 & \code{news} & 标题、正文、标签与时间\\
+资金研报 & 1,000 & \code{research_reports} & 资金流信息与摘要\\
+海外社媒 & 41,413 & \code{twitter_posts} & 海外社媒内容查询\\
+公众号 & 7,218 & \code{wechat_articles} & 文章与来源查询\\
+经济日历 & 185,753 & \code{event_calendar} & 计划时间、前值与实际值\\
+商品期货 & 1,924 & \code{commodity_futures_turnover} & 日成交额查询\\
+指标集 & 281,166 & \code{indicator} & 81 条序列的历史观测\\
+\bottomrule
+\end{tabularx}
+\stoptable
+\sub{2.2\quad 从原始文件生成索引}
+\code{main.py} 创建应用时启动后台线程。\code{index_bootstrap.py} 的 \code{index_sources} 将行情、指标、日历、公众号、期货、社媒和研报分别映射到原始文件、目标库和导入函数。\code{ensure_indexes} 检查库文件是否存在，缺失时取得对应文件锁并执行导入。某一来源失败时记录错误，其他来源可以继续构建。
+
+新闻由 \code{news_repository.py} 单独管理。构建过程先写入带进程号的临时库，完成后再替换目标文件。新闻元数据接口返回索引状态、已处理条数及时间质量统计，可用于判断是否已经完成导入。
+
+常规索引按文件是否存在决定是否跳过，已有文件未必代表本批数据完整。更换原始文件后应核对记录数、首末日期和样本内容。行情映射表有 40 项，其中全球高收益债缺少对应价格序列，故行情目录仅有 39 项。
+\sub{2.3\quad 批处理与在线查询的分工}
+仓库中的独立 ETL 工程由 \code{scripts/run_all.py} 组织批处理。MySQL 存放元数据，ClickHouse 承载数仓表，MinIO 存放研报对象。网页主要查询路径直接读取上述 SQLite 索引。后台状态与预警另存于 \code{state.db}，与原始行情分开维护。
+
+\chap{3}{宏观与事件：从信息检索到时点控制}
+\sub{3.1\quad 资讯检索和标签生成}
+\code{NewsCenterView.vue} 组织资讯、主题与事件、经济日历和宏观指标四个入口。资讯按来源区分新闻、资金流、海外社媒和公众号。用户先在列表中筛选，再选择记录查看正文，避免一次请求传输整批文档。
+
+新闻入库时，\code{news_repository.py} 调用 \code{news_tagger.py} 的 \code{tag_row}，生成主题、市场层级和情绪标签。一条新闻可以同时命中多个主题，因此按主题统计的条数相加可能大于新闻总数。情绪统计描述已收录文本的标签分布，不能据此推断价格方向。
+
+日历按事件列示前值、预测值和实际值。产品中的宏观指标按工作表和序列编号定位，如 X01 下的序列1。若原表缺少可核验的指标名称或单位，保留原编号，避免赋予序列未经确认的经济含义。
+\sub{3.2\quad 判断某条信息在历史时刻是否可用}
+\code{time_utils.py} 负责时间解析与时区转换，\code{time_policy.py} 定义各来源的可用时间。发布时间表示来源何时公开，采集时间表示历史采集系统何时取得记录，可用时间决定记录能否进入指定时点的计算。重新导入文件的时间不参与历史判定。
+
+\starttable
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+输入条件 & 新闻可用时间的确定方法\\ \midrule
+公开口径 \code{public} & 发布时间精确到分钟或更细时，在发布时间上加配置的延迟。\\
+观测口径 \code{observed} & 已知精确发布时间和采集时间时，取延迟后的发布时间与采集时间中较晚者。\\
+仅有日期 & 按北京时间次日零点推定，在原日期的盘中查询中排除。\\
+无可靠时间 & 严格时点查询排除可用时间未知的记录。\\
+\bottomrule
+\end{tabularx}
+\stoptable
+\sub{3.3\quad 截止时刻与接口范围}
+支持 \code{as_of} 的查询保留满足 $t_{\mathrm{available}}\leq T$ 的记录。无时区输入按北京时间解释，纯日期指当天零点。以零延迟公开口径为例，16:37:56 发布的新闻在 15:00 和 16:37:55 均不可见，到 16:37:56 才纳入统计。
+
+该参数适用于单资产行情、新闻列表、研报列表和两类情绪统计。经济日历及宏观指标接口未提供相同的历史截断保证。事件计划时间无法证明实际值已公布，最新修订值也不能直接代表历史时点所见的版本。
+
+\chap{4}{市场总览与行情监控}
+\sub{4.1\quad 从资产目录到行情图}
+市场总览通过资产目录取得名称、类别、Wind 代码、字段类型及数据范围。用户搜索并选择资产后，页面按资产名请求历史序列。时间区间决定图表和区间统计的样本范围。界面将价格与收益率区分展示，避免把债券收益率的上升误读成持有债券的投资收益。
+
+\starttable
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+代码入口 & 职责与数据流向\\ \midrule
+\code{MarketOverviewView.vue} & 管理总览选中项和时间区间，为主图提供价格、波动与区间极值。\\
+\code{MarketMonitorView.vue} & 管理行情与风险两个子页面，衔接预警摘要和风险工作区。\\
+\code{MarketDashboardView.vue} & 提供单资产走势、跨资产比较和区间排行，显示技术指标。\\
+\code{market_repository.py} & 从资产元信息和行情表中读取字段及日期序列。\\
+\code{market_service.py} & 处理行情窗口、比较、排行以及比值和利差的构造。\\
+\bottomrule
+\end{tabularx}
+\stoptable
+\sub{4.2\quad 价格类资产的计算方法}
+设选定区间有 $n+1$ 个按日期升序排列的有效价格 $P_0,\ldots,P_n$。区间涨跌由首尾观测决定，区间最高与最低则遍历整个区间。日收益率和区间收益率分别为
+\[
+ r_t=\frac{P_t}{P_{t-1}}-1,\qquad R_{0,n}=\frac{P_n}{P_0}-1.
+\]
+\code{utils/marketOverview.ts} 中的 \code{annualizedVolatility} 采用样本标准差，按每年 252 个交易日折算。可用收益不足 20 个时返回空值。最大回撤衡量价格从此前峰值跌至后续低点的最大相对降幅。
+\[
+ \sigma_{\mathrm{ann}}=\sqrt{\frac{252}{n-1}\sum_{t=1}^n(r_t-\bar r)^2},
+ \qquad D_{\min}=\min_{0\le t\le n}\left(\frac{P_t}{\max_{0\le s\le t}P_s}-1\right).
+\]
+\sub{4.3\quad 行情排行如何选取样本}
+\code{MarketService.get_ranking} 先排除收益率类资产，再按时间窗口截取每项资产的有效价格。样本不足或起始价非正的资产不参加排序。接口按区间涨跌幅降序返回结果，并附上各自的首尾日期和观测数量，便于核对跨市场休市造成的差异。
+\sub{4.4\quad 如何阅读波动分位}
+总览以 20 日滚动波动率描绘短期风险，并使用近三年的滚动样本构造历史参照。分位数等于样本中不高于当前值的观测占比。若分位为 61\%，表示约 61\% 的历史样本波动率不超过当前值。后台预警另有独立窗口，详见下一节。
+
+\chap{5}{风险监测与预警流水线}
+\sub{5.1\quad 任务执行与状态保存}
+后端 \code{pipeline/worker.py} 从任务表领取工作，由 \code{source.py} 读取行情，按交易日依次计算特征、判定状态和生成预警。每一步只使用截至该交易日的价格。
+
+\code{PipelineStore.claim_next_task} 以原子操作领取排队任务，避免多个进程同时执行同一任务。计算结果写入状态库。
+
+\code{features.py} 计算 1 日、5 日和 20 日收益率、20 日年化波动率、均线偏离度以及相对近 60 日高点的回撤。波动分位使用最近至多 120 个滚动波动率观测，少于 60 个时不参与依赖该分位的判断。
+\sub{5.2\quad 单资产状态与市场状态}
+\code{regime.py} 按 20 日收益率划分趋势。达到 $+3\%$ 归为上行，低于或等于 $-3\%$ 归为下行，其余归为震荡。波动分位达到 80 为高波动，不高于 40 为低波动，其余为中波动。
+
+市场层面汇总有效核心资产的趋势投票。最高票占比达到 60\% 才认定一致趋势，否则标记为分化。波动档位按有序等级取中位数。投票占比反映资产之间的一致程度，不能解释为未来上涨概率。
+\sub{5.3\quad 预警条件与重复控制}
+\starttable
+\begin{tabularx}{\linewidth}{@{}l Y Y@{}}
+\toprule
+规则 & 一般预警 & 高风险预警\\ \midrule
+价格异动 & 单日涨跌幅绝对值达到 3\% & 绝对值达到 5\%\\
+波动率抬升 & 波动分位达到 90 & 波动分位达到 97\\
+深度回撤 & 相对近 60 日高点回撤至少 10\% & 回撤至少 20\%\\
+市场状态切换 & 前后均为非分化状态且标签变化 & 切换至下行且高波动\\
+\bottomrule
+\end{tabularx}
+\stoptable
+\code{alerts.py} 优先判定高风险条件。同一对象和规则触发后，距离上次触发不足 5 个交易观测时抑制重复信号。存储层再按对象、规则和交易日期约束唯一性，避免重复回放产生相同记录。
+\sub{5.4\quad 页面如何取得结果}
+风险页面从 \code{/api/v1/pipeline/state/latest} 读取最新状态，从 \code{/api/v1/pipeline/alerts} 查询预警明细。行情推送使用 \code{/api/v1/ws/market}。刷新频率只决定系统多久检查一次现有数据，数据的新旧仍应以行情交易日期为准。
+
+\chap{6}{关联研究：日期对齐与统计方法}
+\code{RelationshipResearchView.vue} 负责切换研究类型。\code{useResearchAssets.ts} 从后端行情目录取得可选资产，并根据当前研究面板管理选择。研究结果依赖所选资产、区间和日期对齐方法，三者应一并记录。
+\sub{6.1\quad 相关性矩阵与滚动相关性}
+\code{CorrelationMatrixPanel.vue} 调用 \code{alignReturns}，先取所有选中序列的共同有效日期，再按相邻共同日期计算变化量。价格类使用简单收益率，按百分数记录的债券收益率使用基点变化 $100(y_t-y_{t-1})$。例如，收益率从 2.30\% 升到 2.35\%，变化为 5 个基点。
+
+设同一区间内两列变化量为 $x_t$ 和 $y_t$，矩阵单元格给出皮尔逊相关系数
+\[
+ \rho_{xy}=\frac{\sum_t(x_t-\bar{x})(y_t-\bar{y})}
+ {\sqrt{\sum_t(x_t-\bar{x})^2\sum_t(y_t-\bar{y})^2}}.
+\]
+常规矩阵要求至少 40 个有效变化样本，情境筛选要求至少 20 个。若任一列没有波动，相关系数无定义。点击矩阵单元格可以查看该资产对的 60 个观测滚动相关性。全区间系数和末端滚动系数使用的样本不同。
+\sub{6.2\quad 多资产比较、比值和利差}
+多资产对比面板将价格序列换算为共同起点为 100 的指数，计算式为 $I_t=100P_t/P_0$。例如两条起始价格不同的曲线均到达 110，表示它们相对各自起点均上涨 10\%。
+
+\code{MarketService} 的 \code{_indicator_full} 读取指标定义，按日期并集合并分子和分母。两侧首次都有可用值后，缺失的一侧沿用最近已知值。比值按单位换算后相除，跳过零分母。利差则按约定顺序相减，展示时应核对单位。
+
+例如，周二市场甲开市、市场乙休市。比值可使用甲的周二价格和乙的周一价格。相关性分析若周一和周三均有数据，则直接计算周一至周三的变化，周二不单独贡献一个收益样本。
+\sub{6.3\quad 市场情境研究}
+\code{utils/scenarioAnalysis.ts} 以 40 日滚动收益方向区分上涨与下跌，再将同期年化波动率与历史扩展中位数比较，得到四种情境。中位数估计至少需要 60 个波动率样本。该模块描述指定历史环境下的资产表现，与第 5 节的后台预警规则分别计算。
+
+\chap{7}{投资组合：配置、模拟与复算}
+\sub{7.1\quad 配置约束与数据准备}
+\code{PortfolioView.vue} 接收模拟预算、资产、投入金额或比例、分析区间及比较基准。
+
+\code{utils/portfolioPlans.ts} 负责预算换算和方案保存。方案存放在当前浏览器的 \code{localStorage}，更换设备或清除站点数据后无法从后端恢复。
+
+\code{utils/portfolio.ts} 的 \code{assetEligibility} 按资产类型筛选候选项。收益率序列和外汇类序列不直接作为配置标的。组合包含 2 至 8 项资产，权重合计与 100\% 的差不能超过 0.01 个百分点。\code{alignPrices} 只保留有限正价格，取日期交集并排序，默认要求至少 30 个共同日期。
+\sub{7.2\quad 固定权重模拟}
+设模拟预算为 $B$，第 $i$ 项的配置金额为 $A_i$，目标权重 $w_i=A_i/B$。将首日净值设为 1，之后每个共同交易区间按固定目标权重汇总资产收益。令 $m$ 为资产数，则
+\[
+ r_{p,t}=\sum_{i=1}^{m}w_i\left(\frac{P_{i,t}}{P_{i,t-1}}-1\right),
+ \qquad V_t=V_{t-1}(1+r_{p,t}),\qquad V_0=1.
+\]
+\code{computePortfolio} 以 $V_n-1$ 计算累计收益。组合的年化波动率使用组合日收益序列，最大回撤使用组合净值序列。两项都需要先得到组合路径，不能直接平均各资产的波动率或回撤。
+\sub{7.3\quad 等权组合复算示例}
+\starttable
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+项目 & 本地行情样本与复算结果\\ \midrule
+输入 & 模拟预算 100,000，沪深300、标普500 各配置 50,000。\\
+区间 & 2025-04-29 至 2026-04-30，共 236 个共同价格日期、235 个收益区间。\\
+独立复算 & 从行情表提取两列价格，逐期平均两项价格增长倍数，再将 235 期结果连乘，期末净值约为 1.289809。\\
+页面核对 & 组合累计收益为 28.98\%，沪深300 基准为 27.34\%，均与复算结果按两位小数显示时一致。\\
+\bottomrule
+\end{tabularx}
+\stoptable
+\sub{7.4\quad 模拟边界}
+模拟假设每日恢复目标权重，未扣除交易成本。跨币种资产使用各自本币价格，未统一换汇。价格指数不含分红，连续期货价格也不能直接代表真实换月损益。以上结果用于核对历史算法，不代表账户实盘收益。
+
+\chap{8}{部署结构与接口核验}
+\sub{8.1\quad 部署配置}
+项目根目录的 \code{docker-compose.yml} 定义前端、后端、MySQL、ClickHouse 和 MinIO 五项默认服务。前端采用 Node 构建和 Nginx 托管，后端使用 Python 3.12 与 Uvicorn。默认网页端口为 8080，后端端口为 8000。
+
+部署前根据 \code{.env.example} 配置根目录的 \code{.env}，分别填写数据库、对象存储和 JWT 所需凭据。原始数据位于仓库内的 \code{data} 时，应设置 \code{DATA_HOST_DIR=./data}。默认路径 \code{../data} 对应仓库的上级目录。容器将原始文件只读挂载至 \code{/app/data}，索引及状态库写入 \code{/app/cache} 命名卷。
+\sub{8.2\quad 启动步骤与就绪判断}
+在已安装 Docker Compose 的环境中，从项目根目录按顺序执行下列命令。
+\begin{quote}\ttfamily\small
+docker compose config --quiet\\
+docker compose up -d --build\\
+docker compose ps
+\end{quote}
+后端健康检查请求 \code{/openapi.json}，前端健康检查读取首页。两项正常仅说明服务可以响应，此时后台导入可能仍在进行。应在导入完成后，通过前端同源地址检查下表。路径均以 \code{/api/v1/} 为前缀，方法均为 GET。
+\starttable
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+接口路径 & 核验内容\\ \midrule
+\code{market/assets} & 资产清单应有 39 项，核对字段类型和行情结束日期。\\
+\code{news/meta} & 状态为 \code{ready}，核对 900,704 条新闻及时间精度统计。\\
+\code{summaries} & 核对研报总量，并抽取一份研报检查正文。\\
+\code{twitter/posts}、\code{wechat/articles} & 根据分页总数核对两类文本，避免只统计当前页。\\
+\code{economic-calendar/events} & 对照原表核验事件名称、时间、地区和未公布值。\\
+\code{economic-indicators} & 核对 81 条序列及其行数合计，区分序列数和观测数。\\
+\code{futures/turnover} & 核对日成交额记录数、日期范围及单日明细。\\
+\bottomrule
+\end{tabularx}
+\stoptable
+\sub{8.3\quad 验证范围}
+第 2 节的规模和第 7 节的复算结果来自本地数据快照。更换数据批次时应重新核对。上述容器步骤为部署核验方法，独立环境的全量冷启动结果需以实际部署记录为准。
+\end{document}
+

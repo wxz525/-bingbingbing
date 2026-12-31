@@ -3,7 +3,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
@@ -37,7 +37,7 @@ from app.pipeline.worker import PipelineWorker
 from app.rate_limit import RateLimitMiddleware
 from app.realtime import QuoteCache
 from app.realtime import router as realtime_router
-from app.security import parse_users, require_roles
+from app.security import parse_users
 from app.system import admin_router, health_router
 from app.twitter_repository import TwitterRepository
 from app.twitter_service import TwitterService
@@ -56,7 +56,7 @@ API_DESCRIPTION = """
 **认证**：`AUTH_ENABLED=true` 时，除 `/health`、`/docs` 与 `/api/v1/auth/token` 外均需
 `Authorization: Bearer <token>`；令牌通过 `POST /api/v1/auth/token` 获取。
 
-**权限**：`viewer` 可读基础行情与资讯；`analyst` 额外可读 Twitter / 公众号原始舆情与研报正文；
+**权限**：`viewer` 可读基础行情与资讯（含 Twitter / 公众号 / 研报正文）；
 `admin` 额外可访问 `/api/v1/admin/status`。
 
 **限流**：按用户（JWT sub）或客户端 IP 的令牌桶计数，超限返回 429 与 `Retry-After`，
@@ -77,8 +77,8 @@ TAGS_METADATA = [
     {"name": "futures", "description": "商品期货日成交额"},
     {"name": "economic-indicators", "description": "宏观经济指标序列"},
     {"name": "economic-calendar", "description": "经济日历事件"},
-    {"name": "twitter", "description": "Twitter / 科技资讯（analyst 及以上）"},
-    {"name": "wechat", "description": "公众号文章（analyst 及以上）"},
+    {"name": "twitter", "description": "Twitter / 科技资讯"},
+    {"name": "wechat", "description": "公众号文章"},
     {"name": "auth", "description": "JWT 登录与身份查询"},
     {"name": "system", "description": "存活探针"},
     {"name": "admin", "description": "数据与运行状态（admin）"},
@@ -201,9 +201,9 @@ def create_app() -> FastAPI:
     application.include_router(calendar_router)
     # 内部标注路由仅在显式开启时注册（客户版默认不暴露）
     application.include_router(pipeline_router)
-    # 原始舆情与公众号数据属于受限数据，需要 analyst 及以上角色。
-    application.include_router(twitter_router, dependencies=[Depends(require_roles("analyst"))])
-    application.include_router(wechat_router, dependencies=[Depends(require_roles("analyst"))])
+    # 资讯页「资金流 / 海外社媒 / 公众号」不需要令牌即可浏览
+    application.include_router(twitter_router)
+    application.include_router(wechat_router)
     application.include_router(admin_router)
     register_exception_handlers(application)
     news_repository.start_background_build()

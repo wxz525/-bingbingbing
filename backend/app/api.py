@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 
 
 from app.errors import ERROR_RESPONSES, ApiError
@@ -27,7 +27,6 @@ from app.schemas import (
     TwitterPostsResponse,
     WechatArticlesResponse,
 )
-from app.security import AuthUser, require_roles
 
 market_router = APIRouter(prefix="/api/v1/market", tags=["market"], responses=ERROR_RESPONSES)
 
@@ -189,11 +188,7 @@ def list_summaries(
     )
 
 
-@news_router.get(
-    "/summaries/{name}",
-    response_model=SummaryDetailResponse,
-    dependencies=[Depends(require_roles("analyst"))],
-)
+@news_router.get("/summaries/{name}", response_model=SummaryDetailResponse)
 def get_summary(request: Request, name: str) -> SummaryDetailResponse:
     return _news_service(request).get_summary(name)
 
